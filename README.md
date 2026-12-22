@@ -11,6 +11,14 @@ BookSlot is a self-hosted appointment scheduler for small studios, consultants a
 - Send confirmations and changes through the starter's email outbox. Optional cron processes queued mail and reminder events.
 - Use the inherited Laravel SaaS Starter for accounts, workspace roles, private uploads, the browser installer and backups. See [.starter-origin](.starter-origin) for the source revision.
 
+## Screenshots
+
+| Workspace bookings | Guest booking |
+| --- | --- |
+| ![Staff calendar and published services](docs/screenshots/dashboard.png) | ![Mobile form with available consultation times](docs/screenshots/booking.png) |
+
+More screenshots and browser setup steps are in the [installation guide](docs/INSTALL.md).
+
 ## Start locally
 
 Use PHP 8.3 or 8.4, Composer, Node.js 22 and a supported database. MySQL 8.4 and MariaDB 10.11 are the shared-hosting targets. SQLite works for local testing.
@@ -35,7 +43,7 @@ php artisan serve
 
 See [Install](docs/INSTALL.md), [Hosting](docs/HOSTING.md) and [Recovery](docs/RECOVERY.md). Use the `public/` directory as the web root. Build production assets and Composer dependencies before uploading to a host without those tools.
 
-Configure SMTP to send real confirmations. Set `MAIL_MAILER=array` in a disposable demo so the app keeps outgoing messages in memory. The development `log` transport writes message bodies, including private booking links. Configure the web server or proxy to redact paths under `/manage/` from access logs. Keep `APP_KEY` and database backups private.
+Configure SMTP to send real confirmations. Set `MAIL_MAILER=array` in a disposable demo so the app keeps outgoing messages in memory. Production keeps booking mail pending until a delivery transport is configured. The development `log` transport writes message bodies, including private booking links. Configure the web server or proxy to redact paths under `/manage/` from access logs. Keep `APP_KEY` and database backups private.
 
 Run Laravel's scheduler to send timed reminders. A reminder is queued for a confirmed appointment within 24 hours of its start. Booking and on-screen management work without cron. Workspace owners can inspect pending booking messages and retry them from **Bookings**.
 
@@ -45,6 +53,6 @@ This first version supports one weekly opening interval per staff member per day
 
 ## Development
 
-Run `php artisan test` for the inherited and BookSlot feature tests. Locally, the installer test for MySQL or MariaDB is skipped until its separate test database is configured. See [Hosting](docs/HOSTING.md) for infrastructure requirements and [Security policy](SECURITY.md) for reporting instructions.
+Run `php artisan test` for the inherited and BookSlot feature tests. Locally, the installer test for MySQL or MariaDB is skipped until its separate test database is configured. See [Hosting](docs/HOSTING.md) for infrastructure requirements, the [OWASP review](docs/OWASP.md) for security controls, and the [security policy](SECURITY.md) for reporting instructions.
 
 MIT. See [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

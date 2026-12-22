@@ -105,13 +105,6 @@ class Installation
         return strlen($value) >= 32 ? $value : null;
     }
 
-    public static function secretMatches(string $candidate): bool
-    {
-        $secret = self::secret();
-
-        return $secret !== null && hash_equals($secret, trim($candidate));
-    }
-
     public static function secretFingerprint(): ?string
     {
         $secret = self::secret();

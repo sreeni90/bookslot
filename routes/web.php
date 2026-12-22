@@ -24,10 +24,10 @@ use Illuminate\Support\Facades\Route;
 // Public pages
 Route::view('/', 'public.home')->name('home');
 
-Route::get('/book/{site}', [PublicBookingController::class, 'index'])->name('booking.services');
-Route::get('/book/{site}/{serviceSlug}', [PublicBookingController::class, 'show'])->name('booking.show');
-Route::post('/book/{site}/{serviceSlug}', [PublicBookingController::class, 'store'])->middleware('throttle:10,1')->name('booking.store');
-Route::get('/manage/appointment', [PublicBookingController::class, 'manage'])->name('booking.manage');
+Route::get('/book/{site}', [PublicBookingController::class, 'index'])->middleware('throttle:booking-read')->name('booking.services');
+Route::get('/book/{site}/{serviceSlug}', [PublicBookingController::class, 'show'])->middleware('throttle:booking-read')->name('booking.show');
+Route::post('/book/{site}/{serviceSlug}', [PublicBookingController::class, 'store'])->middleware('throttle:booking-create')->name('booking.store');
+Route::get('/manage/appointment', [PublicBookingController::class, 'manage'])->middleware('throttle:booking-read')->name('booking.manage');
 Route::post('/manage/appointment', [PublicBookingController::class, 'change'])->middleware('throttle:10,1')->name('booking.change');
 Route::get('/manage/{token}', [PublicBookingController::class, 'exchange'])
     ->where('token', '[A-Za-z0-9]{64}')->middleware('throttle:30,1')->name('booking.exchange');

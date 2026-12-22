@@ -10,7 +10,7 @@ class Preflight
     public const EXTENSIONS = ['ctype', 'curl', 'dom', 'fileinfo', 'filter', 'hash', 'mbstring', 'openssl', 'pcre', 'pdo', 'pdo_mysql', 'session', 'tokenizer', 'xml'];
 
     /** @return list<array{label: string, ok: bool, detail: string, required: bool}> */
-    public static function run(): array
+    public static function run(?string $documentRoot = null): array
     {
         $checks = [];
 
@@ -23,6 +23,10 @@ class Preflight
 
         foreach (['storage' => storage_path(), 'bootstrap/cache' => base_path('bootstrap/cache'), 'private configuration directory' => dirname(Installation::path('env'))] as $label => $path) {
             $checks[] = self::check("Writable: $label", is_dir($path) && is_writable($path), is_writable($path) ? 'Writable' : 'Not writable by the web server');
+        }
+
+        if ($documentRoot !== null && $documentRoot !== '') {
+            $checks[] = self::check('Document root', realpath($documentRoot) === realpath(public_path()), 'Point the domain to the BookSlot public/ directory');
         }
 
         $checks[] = self::check('Compiled assets present', is_file(public_path('build/manifest.json')), is_file(public_path('build/manifest.json')) ? 'Found' : 'public/build/manifest.json is missing; upload the release ZIP contents again');

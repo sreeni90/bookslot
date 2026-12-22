@@ -32,7 +32,12 @@ class InstallController extends Controller
     {
         $fingerprint = Installation::secretFingerprint();
 
-        return $fingerprint !== null && hash_equals($fingerprint, (string) $request->session()->get('installer.unlocked'));
+        $grant = $request->session()->get('installer.unlocked');
+
+        return $fingerprint !== null && is_array($grant)
+            && $grant['expires'] > now()->timestamp
+            && $grant['origin'] === $request->getSchemeAndHttpHost()
+            && hash_equals($fingerprint, $grant['fingerprint']);
     }
 
     public function show(Request $request): View|Response
@@ -45,7 +50,7 @@ class InstallController extends Controller
             return view('install.unlock');
         }
 
-        $checks = Preflight::run();
+        $checks = Preflight::run($request->server('DOCUMENT_ROOT'));
 
         return view('install.setup', [
             'checks' => $checks,
@@ -63,28 +68,35 @@ class InstallController extends Controller
 
         $request->validate(['secret' => ['required', 'string', 'max:512']]);
 
-        if (! Installation::secretMatches((string) $request->input('secret'))) {
+        $fingerprint = Installation::secretFingerprint();
+        $submitted = hash('sha256', trim($request->string('secret')->toString()));
+        if ($fingerprint === null || ! hash_equals($fingerprint, $submitted)) {
+            $request->session()->forget('installer.unlocked');
             throw ValidationException::withMessages(['secret' => 'That setup secret is not correct.']);
         }
 
-        $request->session()->regenerate();
-        $request->session()->put('installer.unlocked', Installation::secretFingerprint());
+        $request->session()->regenerate(true);
+        $request->session()->put('installer.unlocked', [
+            'fingerprint' => $fingerprint,
+            'origin' => $request->getSchemeAndHttpHost(),
+            'expires' => now()->addMinutes(20)->timestamp,
+        ]);
 
         return redirect()->route('install.show')->setStatusCode(303);
     }
 
-    public function store(InstallRequest $request, Installer $installer): RedirectResponse|Response
+    public function store(Request $request, Installer $installer): RedirectResponse|Response
     {
         if ($blocked = $this->guard()) {
             return $blocked;
         }
         abort_unless($this->unlocked($request), 403);
 
-        if (! Preflight::passes(Preflight::run())) {
+        if (! Preflight::passes(Preflight::run($request->server('DOCUMENT_ROOT')))) {
             throw ValidationException::withMessages(['preflight' => 'Fix the failed checks before continuing.']);
         }
 
-        $installer->run($request->validated());
+        $installer->run(app(InstallRequest::class)->validated(), $request->session()->get('installer.unlocked.fingerprint'));
 
         $request->session()->invalidate();
 

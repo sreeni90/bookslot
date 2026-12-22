@@ -62,13 +62,13 @@ class BookSlotTest extends TestCase
         $this->get($originalLink)->assertStatus(303);
 
         $this->post(route('booking.change'), [
-            'intent' => 'reschedule', 'starts_at' => $this->at('11:00'), 'revision' => 1,
+            'intent' => 'reschedule', 'starts_at' => $this->at('11:00'), 'revision' => 1, 'reference' => $booking->reference,
         ])->assertStatus(303);
         $this->assertSame($this->at('11:00'), $booking->fresh()->starts_at);
         $this->get($originalLink)->assertNotFound();
 
-        $this->post(route('booking.change'), ['intent' => 'cancel', 'revision' => 1])->assertConflict();
-        $this->post(route('booking.change'), ['intent' => 'cancel', 'revision' => 2])->assertStatus(303);
+        $this->post(route('booking.change'), ['intent' => 'cancel', 'revision' => 1, 'reference' => $booking->reference])->assertConflict();
+        $this->post(route('booking.change'), ['intent' => 'cancel', 'revision' => 2, 'reference' => $booking->reference])->assertStatus(303);
         $this->get(route('booking.manage'))->assertOk()->assertSee('Appointment cancelled');
         $this->post($url, $this->input('11:00'))->assertStatus(303);
         $this->assertDatabaseCount('bookings', 2);
@@ -95,7 +95,7 @@ class BookSlotTest extends TestCase
         $this->post($this->bookingUrl(), $this->input('11:00'))->assertStatus(303);
         $this->get(route('booking.exchange', $first->token_encrypted))->assertStatus(303);
         $this->post(route('booking.change'), [
-            'intent' => 'reschedule', 'starts_at' => $this->at('11:30'), 'revision' => 1,
+            'intent' => 'reschedule', 'starts_at' => $this->at('11:30'), 'revision' => 1, 'reference' => $first->reference,
         ])->assertConflict();
         $this->assertSame($this->at('09:00'), $first->fresh()->starts_at);
 
@@ -154,8 +154,22 @@ class BookSlotTest extends TestCase
         $delivery = Delivery::query()->where('event_key', 'like', '%:reminder')->sole();
         $this->assertNotNull(Outbox::build($delivery));
 
-        $this->post(route('booking.change'), ['intent' => 'cancel', 'revision' => 1])->assertStatus(303);
+        $this->post(route('booking.change'), ['intent' => 'cancel', 'revision' => 1, 'reference' => Booking::query()->sole()->reference])->assertStatus(303);
         $this->assertNull(Outbox::build($delivery->fresh()));
+    }
+
+    public function test_stale_tab_cannot_cancel_a_different_guest_appointment(): void
+    {
+        $this->post($this->bookingUrl(), $this->input('09:00'))->assertStatus(303);
+        $first = Booking::query()->sole();
+        $this->post($this->bookingUrl(), $this->input('11:00'))->assertStatus(303);
+        $second = Booking::query()->whereKeyNot($first->id)->sole();
+
+        $this->post(route('booking.change'), [
+            'intent' => 'cancel', 'revision' => 1, 'reference' => $first->reference,
+        ])->assertConflict();
+        $this->assertNull($first->fresh()->cancelled_at);
+        $this->assertNull($second->fresh()->cancelled_at);
     }
 
     private function bookingUrl(): string

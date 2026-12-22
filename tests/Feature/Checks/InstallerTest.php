@@ -82,10 +82,52 @@ class InstallerTest extends TestCase
     public function test_setup_form_requires_the_unlocked_session(): void
     {
         $this->writeSecret();
-        $this->post('/install', $this->form())->assertForbidden();
+        $this->post('/install', [])->assertForbidden();
 
         $this->post('/install/unlock', ['secret' => $this->secret])->assertRedirect(route('install.show'));
         $this->get('/install')->assertOk()->assertSee('Server checks')->assertSee('Install');
+    }
+
+    public function test_setup_grant_expires_and_a_rotated_secret_revokes_it(): void
+    {
+        $this->writeSecret();
+        $this->post('/install/unlock', ['secret' => $this->secret])->assertStatus(303);
+        $this->travel(21)->minutes();
+        $this->post('/install', [])->assertForbidden();
+
+        $this->post('/install/unlock', ['secret' => $this->secret])->assertStatus(303);
+        $this->secret = bin2hex(random_bytes(32));
+        $this->writeSecret();
+        $this->post('/install', $this->form())->assertForbidden();
+        $this->assertFileDoesNotExist(config('starter.paths.env'));
+    }
+
+    public function test_install_requires_https_away_from_loopback(): void
+    {
+        $this->writeSecret();
+        $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.4'])
+            ->get('http://bookings.example.org/install')->assertForbidden()
+            ->assertHeader('Referrer-Policy', 'no-referrer');
+        $this->get('https://bookings.example.org/install')->assertOk()->assertSee('Unlock setup');
+    }
+
+    public function test_setup_rejects_an_incorrect_document_root(): void
+    {
+        $this->writeSecret();
+        $this->post('/install/unlock', ['secret' => $this->secret])->assertStatus(303);
+        $this->withServerVariables(['DOCUMENT_ROOT' => base_path()])->get('/install')->assertOk()
+            ->assertSee('Point the domain to the BookSlot public/ directory')->assertDontSee('Database name');
+        $this->post('/install', $this->form())->assertSessionHasErrors('preflight');
+        $this->assertFileDoesNotExist(config('starter.paths.env'));
+    }
+
+    public function test_invalid_origin_or_database_host_is_rejected_before_writing_configuration(): void
+    {
+        $this->writeSecret();
+        $this->post('/install/unlock', ['secret' => $this->secret])->assertStatus(303);
+        $this->post('/install', $this->form(['app_url' => 'https://bookings.example.org/subfolder', 'db_host' => 'database host']))
+            ->assertSessionHasErrors(['app_url', 'db_host']);
+        $this->assertFileDoesNotExist(config('starter.paths.env'));
     }
 
     public function test_failed_database_check_leaves_everything_untouched(): void
@@ -160,6 +202,9 @@ class InstallerTest extends TestCase
         $this->assertStringNotContainsString($testKey, $envFile, 'A new key is generated.');
         $this->assertStringContainsString('APP_DEBUG=false', $envFile);
         $this->assertStringContainsString('SESSION_SECURE_COOKIE=true', $envFile);
+        $this->assertStringContainsString('SESSION_ENCRYPT=true', $envFile);
+        $this->assertStringContainsString('MAIL_MAILER=unconfigured', $envFile);
+        $this->assertTrue(Schema::connection('install')->hasTable('bookings'));
         $this->assertSame('0600', substr(sprintf('%o', fileperms(config('starter.paths.env'))), -4));
 
         // Owner, workspace and installed marker exist; secret removed; installer closed.

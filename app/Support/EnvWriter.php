@@ -35,6 +35,12 @@ class EnvWriter
         if (preg_match('/[\r\n\0]/', $value)) {
             throw new RuntimeException('Environment values cannot contain line breaks.');
         }
+        if (in_array(strtolower($value), ['true', '(true)', 'false', '(false)', 'empty', '(empty)', 'null', '(null)'], true)
+            || preg_match("~\\A(['\"])(.*)\\1\\z~", $value)) {
+            // Dotenv removes the outer quotes. Laravel then interprets reserved words
+            // or strips a matching quote pair, so keep one more pair for strings.
+            $value = '"'.$value.'"';
+        }
         if ($value !== '' && preg_match('/^[A-Za-z0-9_.:\/@+-]+$/', $value)) {
             return $value;
         }

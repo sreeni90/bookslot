@@ -1,54 +1,50 @@
-# Install
+# Install BookSlot on shared hosting
 
-There are two ways to install: the release ZIP with the browser installer (shared hosting, no shell needed) and a source checkout (developers and hosts with SSH).
+Use the **install ZIP** from the [Releases page](https://github.com/sreeni90/bookslot/releases) or the install ZIP attached to a successful **Release package** workflow. It includes PHP dependencies and compiled assets. BookSlot creates its database tables and first workspace from the browser. You only need to create an empty database in your hosting panel.
 
-## Requirements
+## 1. Prepare the hosting account
 
-- PHP 8.3 or 8.4 for both web and cron. Check them separately; panels often differ.
-- Extensions: ctype, curl, dom, fileinfo, filter, hash, mbstring, openssl, pcre, pdo, pdo_mysql, session, tokenizer, xml. gd is optional.
-- MySQL 8.4 or MariaDB 10.11 with InnoDB and utf8mb4, an empty database and a user with full rights on it.
-- HTTPS on the address you will use.
-- Optional: authenticated SMTP with TLS, and a cron entry (see [HOSTING.md](HOSTING.md)).
+- Select PHP 8.3 or 8.4 for the site and CLI. Enable ctype, curl, dom, fileinfo, filter, hash, mbstring, openssl, pcre, pdo, pdo_mysql, session, tokenizer and xml. ZIP support is needed for backup and restore. GD enables image features.
+- In cPanel or DirectAdmin, create a MySQL 8.4 or MariaDB 10.11 database and a dedicated user with rights on that database. Keep the full names, including any account prefix.
+- Set up a dedicated domain or subdomain with HTTPS, such as `bookings.example.com`. Point the document root to BookSlot's `public/` directory. For example, extract the archive into `/home/account/apps/bookslot` and set the document root to `/home/account/apps/bookslot/public`.
+- Verify the installer download against its companion checksum. The command below should print `OK`.
 
-## Release ZIP with the browser installer
+```sh
+sha256sum -c bookslot-<version>-install.zip.sha256
+```
 
-1. In the control panel, select PHP 8.3 or 8.4, enable HTTPS and the extensions above. Create the database and its user. Write down the full names, including any account prefix.
-2. Check the download: `sha256sum -c <name>-install.zip.sha256` should print `OK`.
-3. Upload and extract the ZIP into a private folder, for example `/home/account/apps/myapp`. Point the subdomain's document root to its `public/` folder. Nothing outside `public/` should be reachable from the web.
-4. Create the setup secret before the first web request. On your own computer, generate at least 32 random bytes, for example `openssl rand -hex 32`. Save the value in `storage/app/private/installer/setup-secret.txt` inside the private folder (create the `installer` folder if needed) with the file manager. The installer stays locked until this file exists.
-5. Open `https://your-address/install`. Paste the secret. The installer runs read-only server checks first; fix anything marked **Fix** and reload.
-6. Enter the site address, database details, your owner account and optional SMTP settings. The installer checks the database connection and refuses a database that already has tables. If anything fails, nothing has been changed.
-7. The installer then writes the private `.env` file with a new application key, runs the packaged migrations, creates your owner account and first workspace, removes the setup secret and closes for good. A setup that stops part way can be resumed by submitting the same details again.
-8. Sign in from a second browser and run the smoke test below.
+## 2. Create a private setup secret
 
-Back up the `.env` file (it holds the `APP_KEY`) somewhere outside the hosting account. Encrypted data cannot be read without it.
+Use a password manager to generate a random 64-character value, or run `openssl rand -hex 32` on your own computer. In the hosting file manager, create `storage/app/private/installer/setup-secret.txt` under the extracted BookSlot directory. Paste the value and save. This directory must be outside the web root. Restrict the file to the application account when the hosting panel permits it.
+
+## 3. Install through the browser
+
+1. Open `https://bookings.example.com/install`. Paste the setup secret into **Unlock setup**. The unlocked session lasts 20 minutes. You can enter the secret again if you need more time.
+2. Enter the HTTPS site origin and the empty database details. Enter your owner name, email, password and workspace name. Keep **Email delivery** closed to configure SMTP later.
+3. Select **Install**. BookSlot writes its private configuration, runs its migrations, creates the owner and workspace, and removes the setup secret. The browser goes to the sign-in page. Revisiting `/install` should return 404.
+4. If a server check needs attention, correct the item listed on the page. If setup stopped after writing its configuration, resume using the same database. See [Recovery](RECOVERY.md) before deleting journal files or retrying on a different database.
+
+![BookSlot setup form showing passed server checks and site fields](screenshots/installer.png)
+
+## 4. Verify the install
+
+- Confirm `/.env`, `/composer.json`, `/storage/logs/laravel.log`, and `/.git/config` return 403 or 404 without serving the contents.
+- Sign in and open **Bookings**. Add yourself as staff, set working hours and publish a service. Open the public booking page in a separate browser session and confirm a test booking.
+- Configure SMTP, send a test message from **Installation**, and confirm it arrives. If SMTP was skipped, booking still works and pending booking messages are available for owner retry. See [Hosting](HOSTING.md) for TLS and cron.
+- Store a private backup of the database, `.env` including `APP_KEY`, and uploaded files. The original key is needed to restore encrypted data.
 
 ## Source checkout
 
-```bash
-git clone https://github.com/sreeni90/bookslot.git myapp
-cd myapp
+```sh
+git clone https://github.com/sreeni90/bookslot.git
+cd bookslot
 composer install --no-dev --optimize-autoloader
-npm ci && npm run build
+npm ci --ignore-scripts
+npm run build
 cp .env.example .env
 php artisan key:generate
-# Edit DB_*, APP_URL, MAIL_* in .env. Set APP_ENV=production and APP_DEBUG=false.
-php artisan migrate --force
+# Set DB_*, the HTTPS APP_URL, APP_ENV=production and APP_DEBUG=false.
 php artisan starter:install
 ```
 
-`starter:install` asks for the owner name, email, password and first workspace. Shell access already proves control of the server, so no setup secret is needed.
-
-## Post-install smoke test
-
-- `/install` returns "Not found".
-- Requests for `/.env`, `/composer.json`, `/storage/logs/laravel.log` and `/.git/config` return 403 or 404 with no content.
-- Sign in, open the workspace, upload a small text file and download it again.
-- Open **Installation** and send a test email. Check that it arrived.
-- Open a file's download link in a private window: it must ask you to sign in.
-
-## After install
-
-- Registration starts as invite-only. You can open it to everyone in **Installation** after a successful test email.
-- Only operators can create workspaces until you change that setting.
-- Add the cron entry from [HOSTING.md](HOSTING.md). Without it, the app works but failed emails are retried only when someone presses **Retry**.
+The command-line installer asks for the owner and workspace and runs the same migrations. See [Hosting](HOSTING.md) for permissions and files to keep outside the web root.

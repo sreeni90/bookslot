@@ -26,6 +26,7 @@
                         @csrf
                         <input type="hidden" name="intent" value="reschedule">
                         <input type="hidden" name="revision" value="{{ $booking->revision }}">
+                        <input type="hidden" name="reference" value="{{ $booking->reference }}">
                         <label class="grid gap-1 text-sm">New time ({{ $booking->guest_timezone }})
                             <select class="field-input" name="starts_at" required>
                                 <option value="">Choose a time</option>
@@ -48,6 +49,7 @@
                 @csrf
                 <input type="hidden" name="intent" value="cancel">
                 <input type="hidden" name="revision" value="{{ $booking->revision }}">
+                <input type="hidden" name="reference" value="{{ $booking->reference }}">
                 <button class="btn-secondary">Confirm cancellation</button>
             </form>
         </details>

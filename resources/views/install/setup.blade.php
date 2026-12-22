@@ -3,9 +3,11 @@
         <p role="status" class="mb-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">An earlier setup attempt stopped part way. Submit the same details to resume it.</p>
     @endif
 
-    <section class="card mb-6" aria-labelledby="preflight-heading">
-        <h2 id="preflight-heading" class="mb-3 text-lg font-semibold">Server checks</h2>
-        <ul class="grid gap-1 text-sm">
+    <p class="mb-5 text-sm text-zinc-600 dark:text-zinc-300">Connect an empty database and create the first workspace. BookSlot creates the tables when you select Install.</p>
+
+    <details class="card mb-5" @if (! $passes) open @endif>
+        <summary class="cursor-pointer font-semibold">{{ $passes ? 'Server checks passed' : 'Server checks need attention' }}</summary>
+        <ul class="mt-3 grid gap-1 text-sm">
             @foreach ($checks as $check)
                 <li class="flex justify-between gap-3">
                     <span>{{ $check['label'] }}</span>
@@ -13,14 +15,14 @@
                 </li>
             @endforeach
         </ul>
-    </section>
+    </details>
 
     @if ($passes)
         <form method="POST" action="{{ route('install.store') }}" class="card" autocomplete="off">
             @csrf
             <h2 class="mb-4 text-lg font-semibold">Site</h2>
             <x-field name="app_name" label="Site name" :value="config('app.name')" required />
-            <x-field name="app_url" type="url" label="Site address" :value="request()->getSchemeAndHttpHost()" required help="The canonical HTTPS address." />
+            <x-field name="app_url" type="url" label="Site address" :value="request()->getSchemeAndHttpHost()" required help="Use the full HTTPS origin, such as https://bookings.example.com." />
             <x-timezone-select />
 
             <h2 class="mt-6 mb-4 text-lg font-semibold">Database</h2>
@@ -44,20 +46,22 @@
             <x-field name="owner_password_confirmation" type="password" label="Confirm password" required autocomplete="new-password" />
             <x-field name="workspace_name" label="First workspace name" value="My workspace" required />
 
-            <h2 class="mt-6 mb-4 text-lg font-semibold">Email (optional)</h2>
-            <p class="mb-4 text-sm text-zinc-600 dark:text-zinc-400">Leave the host empty to configure email later. Invitations stay in the outbox until email works.</p>
-            <x-field name="mail_host" label="SMTP host" />
-            <x-field name="mail_port" type="number" label="SMTP port" value="587" />
-            <div class="mb-4">
-                <label for="mail_scheme" class="block text-sm font-medium">Encryption</label>
-                <select id="mail_scheme" name="mail_scheme" class="field-input">
-                    <option value="smtp">STARTTLS (usually port 587)</option>
-                    <option value="smtps">TLS (usually port 465)</option>
-                </select>
-            </div>
-            <x-field name="mail_username" label="SMTP user" />
-            <x-field name="mail_password" type="password" label="SMTP password" />
-            <x-field name="mail_from_address" type="email" label="Send from address" />
+            <details class="my-5 border-y border-zinc-200 py-4 dark:border-zinc-700" @if ($errors->hasAny(['mail_host', 'mail_port', 'mail_scheme', 'mail_username', 'mail_password', 'mail_from_address']) || old('mail_host')) open @endif>
+                <summary class="cursor-pointer font-semibold">Email delivery (optional)</summary>
+                <p class="my-4 text-sm text-zinc-600 dark:text-zinc-400">Add your SMTP settings now or configure them later in the private environment file. Guests still get an on-screen booking confirmation.</p>
+                <x-field name="mail_host" label="SMTP host" />
+                <x-field name="mail_port" type="number" label="SMTP port" value="587" />
+                <div class="mb-4">
+                    <label for="mail_scheme" class="block text-sm font-medium">Encryption</label>
+                    <select id="mail_scheme" name="mail_scheme" class="field-input">
+                        <option value="smtp">STARTTLS (usually port 587)</option>
+                        <option value="smtps">TLS (usually port 465)</option>
+                    </select>
+                </div>
+                <x-field name="mail_username" label="SMTP user" />
+                <x-field name="mail_password" type="password" label="SMTP password" />
+                <x-field name="mail_from_address" type="email" label="Send from address" />
+            </details>
 
             <button class="btn-primary mt-2 w-full">Install</button>
         </form>

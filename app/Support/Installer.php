@@ -18,33 +18,50 @@ class Installer
     public const CONNECTION = 'install';
 
     /** Browser setup: write the private configuration, then migrate and create the owner. */
-    public function run(array $data): void
+    public function run(array $data, string $grantFingerprint): void
     {
-        $this->configureConnection($data);
-        $this->assertConnects();
-        $fingerprint = $this->fingerprint($data);
-        $this->assertEmptyOrResumable($fingerprint);
+        $this->withLock(function () use ($data, $grantFingerprint) {
+            Installation::forgetState();
+            $fingerprint = Installation::secretFingerprint();
+            abort_unless($fingerprint !== null && hash_equals($fingerprint, $grantFingerprint), 403);
+            abort_if(Installation::isInstalled(), 404);
 
-        $this->withLock(function () use ($data, $fingerprint) {
-            $key = Installation::hasRealKey() ? (string) config('app.key') : 'base64:'.base64_encode(random_bytes(32));
-
-            if (! Installation::stepDone('config_written')) {
-                EnvWriter::write(Installation::path('env'), $this->environment($data, $key));
-                Installation::recordStep('config_written', ['database_fingerprint' => $fingerprint]);
+            $database = $this->fingerprint($data);
+            if (Installation::stepDone('config_written') && (Installation::journal()['database_fingerprint'] ?? null) !== $database) {
+                throw ValidationException::withMessages(['db_database' => 'Resume setup with the original database details.']);
             }
 
-            config(['app.key' => $key, 'database.default' => self::CONNECTION]);
+            $this->configureConnection($data);
+            $this->assertConnects();
+            $this->assertEmptyOrResumable($database);
+            $key = Installation::hasRealKey() ? (string) config('app.key') : 'base64:'.base64_encode(random_bytes(32));
+
+            // Save validated credentials again so a corrected password survives a retry.
+            EnvWriter::write(Installation::path('env'), $this->environment($data, $key));
+            Installation::recordStep('config_written', ['database_fingerprint' => $database]);
+
+            $originalConnection = DB::getDefaultConnection();
+            config(['app.key' => $key]);
+            DB::setDefaultConnection(self::CONNECTION);
             app()->forgetInstance('encrypter');
             Crypt::clearResolvedInstance('encrypter');
 
-            $this->finish(self::CONNECTION, $data);
+            try {
+                $this->finish(self::CONNECTION, $data);
+            } finally {
+                DB::setDefaultConnection($originalConnection);
+            }
         });
     }
 
     /** CLI setup against the connection already configured in .env. */
     public function runFromCli(array $data): void
     {
-        $this->withLock(fn () => $this->finish(config('database.default'), $data));
+        $this->withLock(function () use ($data) {
+            Installation::forgetState();
+            abort_if(Installation::isInstalled(), 404);
+            $this->finish(config('database.default'), $data);
+        });
     }
 
     private function finish(string $connection, array $data): void
@@ -133,6 +150,10 @@ class Installer
         $tables = DatabaseTables::of(self::CONNECTION);
 
         if ($tables === []) {
+            if (Installation::stepDone('migrated')) {
+                throw ValidationException::withMessages(['db_database' => 'The database was migrated earlier but is now empty. See the recovery guide.']);
+            }
+
             return;
         }
 
@@ -179,6 +200,7 @@ class Installer
             'APP_DEBUG' => false,
             'APP_URL' => $data['app_url'],
             'APP_LOCALE' => 'en',
+            'TRUSTED_PROXIES' => config('app.trusted_proxies') ?: null,
             'LOG_CHANNEL' => 'daily',
             'LOG_LEVEL' => 'warning',
             'DB_CONNECTION' => $data['db_driver'],
@@ -189,10 +211,12 @@ class Installer
             'DB_PASSWORD' => (string) ($data['db_password'] ?? ''),
             'SESSION_DRIVER' => 'file',
             'SESSION_SECURE_COOKIE' => $https,
+            'SESSION_ENCRYPT' => true,
             'CACHE_STORE' => 'file',
             'QUEUE_CONNECTION' => 'sync',
             'FILESYSTEM_DISK' => 'local',
-            'MAIL_MAILER' => $mail ? 'smtp' : 'log',
+            'MAIL_MAILER' => $mail ? 'smtp' : 'unconfigured',
+            'MAIL_REQUIRE_TLS' => true,
             'MAIL_SCHEME' => $data['mail_scheme'] ?? null,
             'MAIL_HOST' => $data['mail_host'] ?? null,
             'MAIL_PORT' => isset($data['mail_port']) ? (string) $data['mail_port'] : null,

@@ -68,6 +68,7 @@ class PublicBookingController extends Controller
     {
         $booking = Booking::query()->where('token_hash', hash('sha256', $token))->firstOrFail();
         abort_if($booking->starts_at + 86400 < now()->timestamp, 404);
+        $request->session()->regenerate(true);
         $this->grant($request, $booking);
 
         return redirect()->route('booking.manage', [], 303);
@@ -95,7 +96,9 @@ class PublicBookingController extends Controller
             'intent' => ['required', 'in:cancel,reschedule'],
             'starts_at' => ['required_if:intent,reschedule', 'nullable', 'integer', 'min:1', 'max:4102444800'],
             'revision' => ['required', 'integer', 'min:1'],
+            'reference' => ['required', 'uuid'],
         ]);
+        abort_unless($booking->reference === $data['reference'], 409, 'The appointment changed in another tab. Reopen its private link to continue.');
         $start = $data['intent'] === 'reschedule' ? (int) $data['starts_at'] : null;
         $updated = $this->appointments->change($booking, (int) $data['revision'], $start);
         $this->grant($request, $updated);

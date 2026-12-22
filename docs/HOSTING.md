@@ -55,3 +55,12 @@ If the panel cannot point the document root at `public/`, use a different plan. 
 | 419 on sign-in | `APP_URL`, HTTPS, session folder writable | Correct the address and storage settings. |
 | No styles | `public/build/manifest.json` | Upload the release ZIP's `public/build` folder again. |
 | Emails not sent | **Installation** page, SMTP settings, cron | Fix SMTP, then press **Retry** or wait for cron. |
+
+
+## TLS and reverse proxies
+
+Set `APP_URL` to the live HTTPS origin, including a port only when it is part of the public address. BookSlot uses this origin for generated application links in production. If your host terminates TLS at a reverse proxy, set `TRUSTED_PROXIES` to the documented proxy IPs or CIDRs, separated by commas. The proxy must set the HTTPS and client IP forwarding headers and preserve the public Host header. Ordinary shared hosting does not need this option when PHP already sees HTTPS.
+
+Configure `MAIL_MAILER=smtp`, `MAIL_SCHEME=smtp` with STARTTLS or `MAIL_SCHEME=smtps` with TLS, and your provider's `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` and `MAIL_FROM_ADDRESS`. Leave `MAIL_REQUIRE_TLS=true`. With no provider, set `MAIL_MAILER=unconfigured`. Test delivery from **Installation** after updating private configuration and clearing any cached configuration.
+
+Ask the host to redact token-bearing routes such as `/manage/*`, `/invitations/*`, `/reset-password/*` and `/email/verify/*` from access logs. Avoid logging request bodies on login, setup and booking routes.

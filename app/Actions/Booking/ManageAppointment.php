@@ -1,0 +1,133 @@
+<?php
+
+namespace App\Actions\Booking;
+
+use App\Models\Booking;
+use App\Models\BookingService;
+use App\Models\BookingStaff;
+use App\Support\Outbox;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+class ManageAppointment
+{
+    public function __construct(private Availability $availability) {}
+
+    public function book(BookingService $service, int $staffId, array $input, string $requestKey): Booking
+    {
+        $existing = Booking::query()->where('workspace_id', $service->workspace_id)
+            ->where('request_key', $requestKey);
+        $scope = fn (Booking $booking) => $this->replay($booking, $service, $staffId, $input);
+
+        try {
+            return DB::transaction(function () use ($service, $staffId, $input, $requestKey, $existing, $scope) {
+                $staff = BookingStaff::lockSchedule($service->workspace_id, $staffId);
+
+                if ($booking = $existing->first()) {
+                    return $scope($booking);
+                }
+
+                $service = BookingService::query()->whereKey($service->id)->where('active', true)->lockForUpdate()->firstOrFail();
+                $this->requireEligibleStaff($service, $staff);
+                $slot = $this->requireSlot($service, $staff, $input['starts_at'], $input['timezone']);
+                $booking = new Booking($slot + [
+                    'workspace_id' => $service->workspace_id,
+                    'booking_service_id' => $service->id,
+                    'booking_staff_id' => $staff->id,
+                    'reference' => (string) Str::uuid(),
+                    'guest_name' => $input['name'],
+                    'guest_email' => $input['email'],
+                    'guest_timezone' => $input['timezone'],
+                    'request_key' => $requestKey,
+                    'revision' => 1,
+                ]);
+                $this->rotateToken($booking);
+                $booking->save();
+                $this->notify($booking, 'confirmed');
+
+                return $booking;
+            }, 3);
+        } catch (UniqueConstraintViolationException $exception) {
+            $booking = $existing->first();
+            if (! $booking) {
+                throw $exception;
+            }
+
+            return $scope($booking);
+        }
+    }
+
+    private function replay(Booking $booking, BookingService $service, int $staffId, array $input): Booking
+    {
+        abort_unless($booking->booking_service_id === $service->id
+            && $booking->booking_staff_id === $staffId
+            && $booking->revision === 1
+            && $booking->starts_at === (int) $input['starts_at']
+            && $booking->guest_name === $input['name']
+            && $booking->guest_email === $input['email']
+            && $booking->guest_timezone === $input['timezone'], 409, 'Refresh the booking page before choosing a different time.');
+
+        return $booking;
+    }
+
+    public function change(Booking $previous, int $revision, ?int $start): Booking
+    {
+        return DB::transaction(function () use ($previous, $revision, $start) {
+            $staff = BookingStaff::lockSchedule($previous->workspace_id, $previous->booking_staff_id);
+            $booking = Booking::query()->findOrFail($previous->id);
+            abort_unless($booking->revision === $revision && $booking->canChange(), 409, 'This appointment has changed or the change deadline has passed.');
+
+            if ($start === null) {
+                $booking->cancelled_at = now();
+            } else {
+                abort_unless($booking->service->active, 409, 'This service is no longer accepting bookings.');
+                $this->requireEligibleStaff($booking->service, $staff);
+                $booking->fill($this->requireSlot($booking->service, $staff, $start, $booking->guest_timezone, $booking->id));
+            }
+
+            $booking->revision++;
+            $this->rotateToken($booking);
+            $booking->save();
+            $this->notify($booking, $start === null ? 'cancelled' : 'rescheduled');
+
+            return $booking;
+        }, 3);
+    }
+
+    public function notify(Booking $booking, string $type): void
+    {
+        $delivery = Outbox::record(
+            $booking->workspace,
+            "booking:{$booking->id}:{$booking->revision}:{$type}",
+            $booking->guest_email,
+            'booking',
+            $booking,
+        );
+        Outbox::sendAfterCommit($delivery);
+    }
+
+    private function rotateToken(Booking $booking): void
+    {
+        $token = Str::random(64);
+        $booking->token_hash = hash('sha256', $token);
+        $booking->token_encrypted = $token;
+    }
+
+    private function requireEligibleStaff(BookingService $service, BookingStaff $staff): void
+    {
+        abort_unless($service->staff()->active()->where('booking_staff.workspace_id', $service->workspace_id)
+            ->whereKey($staff->id)->exists(), 404);
+    }
+
+    private function requireSlot(BookingService $service, BookingStaff $staff, int $start, string $timezone, ?int $ignore = null): array
+    {
+        $date = CarbonImmutable::createFromTimestamp($start, $timezone)->toDateString();
+        $slot = $this->availability->slots($service, $staff, $date, $timezone, $ignore)[$start] ?? null;
+        abort_unless($slot, 409, 'This time is unavailable. Go back to the booking page and refresh for current times.');
+        unset($slot['label']);
+
+        return $slot;
+    }
+}

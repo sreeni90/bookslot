@@ -1,0 +1,168 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Actions\Booking\Availability;
+use App\Enums\Role;
+use App\Models\Booking;
+use App\Models\BookingService;
+use App\Models\BookingStaff;
+use App\Models\Delivery;
+use App\Models\Workspace;
+use App\Support\Outbox;
+use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+class BookSlotTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private Workspace $workspace;
+
+    private BookingStaff $staff;
+
+    private BookingService $service;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->travelTo(CarbonImmutable::parse('2027-01-11 08:00 UTC'));
+        Mail::fake();
+        $this->workspace = Workspace::factory()->create();
+        $staffUser = $this->memberOf($this->workspace);
+        $this->staff = BookingStaff::query()->create([
+            'workspace_id' => $this->workspace->id,
+            'user_id' => $staffUser->id,
+            'timezone' => 'UTC',
+            'weekly_hours' => [1 => ['start' => '09:00', 'end' => '17:00']],
+        ]);
+        $this->service = new BookingService([
+            'slug' => 'consultation', 'name' => 'Consultation', 'duration' => 60,
+            'buffer_before' => 0, 'buffer_after' => 0, 'notice_hours' => 0, 'cutoff_hours' => 0, 'horizon_days' => 60,
+        ]);
+        $this->service->workspace()->associate($this->workspace)->save();
+        $this->service->staff()->attach($this->staff);
+        $this->withSession(['_token' => 'bookslot-test-session']);
+    }
+
+    public function test_guest_can_book_retry_reschedule_and_cancel_once(): void
+    {
+        $url = $this->bookingUrl();
+        $this->get($url)->assertOk()->assertSee('9:00 am (+00:00)')->assertHeader('Referrer-Policy', 'no-referrer');
+        $request = $this->input('09:00');
+        $this->post($url, $request)->assertStatus(303)->assertRedirect(route('booking.manage'));
+        $this->get(route('booking.manage'))->assertOk()->assertSee('Your appointment');
+        $this->post($url, $request)->assertStatus(303);
+        $booking = Booking::query()->sole();
+        $originalLink = route('booking.exchange', $booking->token_encrypted);
+        $this->get($originalLink)->assertStatus(303);
+
+        $this->post(route('booking.change'), [
+            'intent' => 'reschedule', 'starts_at' => $this->at('11:00'), 'revision' => 1,
+        ])->assertStatus(303);
+        $this->assertSame($this->at('11:00'), $booking->fresh()->starts_at);
+        $this->get($originalLink)->assertNotFound();
+
+        $this->post(route('booking.change'), ['intent' => 'cancel', 'revision' => 1])->assertConflict();
+        $this->post(route('booking.change'), ['intent' => 'cancel', 'revision' => 2])->assertStatus(303);
+        $this->get(route('booking.manage'))->assertOk()->assertSee('Appointment cancelled');
+        $this->post($url, $this->input('11:00'))->assertStatus(303);
+        $this->assertDatabaseCount('bookings', 2);
+        $this->assertDatabaseCount('deliveries', 4);
+        $this->assertNull(Outbox::build(Delivery::query()->where('event_key', "booking:{$booking->id}:1:confirmed")->sole()));
+    }
+
+    public function test_overlap_and_buffers_are_checked_again_at_confirmation(): void
+    {
+        $url = $this->bookingUrl();
+        $this->post($url, $this->input('09:00'))->assertStatus(303);
+        $this->post($url, $this->input('09:30'))->assertConflict();
+        $this->post($url, $this->input('10:00'))->assertStatus(303);
+        $this->service->update(['buffer_before' => 15]);
+        $this->post($url, $this->input('11:00'))->assertConflict();
+        $this->post($url, $this->input('11:15'))->assertStatus(303);
+        $this->assertDatabaseCount('bookings', 3);
+    }
+
+    public function test_failed_reschedule_and_closure_preserve_current_appointments(): void
+    {
+        $this->post($this->bookingUrl(), $this->input('09:00'))->assertStatus(303);
+        $first = Booking::query()->sole();
+        $this->post($this->bookingUrl(), $this->input('11:00'))->assertStatus(303);
+        $this->get(route('booking.exchange', $first->token_encrypted))->assertStatus(303);
+        $this->post(route('booking.change'), [
+            'intent' => 'reschedule', 'starts_at' => $this->at('11:30'), 'revision' => 1,
+        ])->assertConflict();
+        $this->assertSame($this->at('09:00'), $first->fresh()->starts_at);
+
+        $this->actingAs($this->workspace->owner)
+            ->post(route('bookslot.closures.store', [$this->workspace->slug, $this->staff->id]), ['date' => '2027-01-11'])
+            ->assertConflict();
+        $this->assertDatabaseCount('booking_closures', 0);
+    }
+
+    public function test_staff_setup_and_service_settings_use_workspace_permissions(): void
+    {
+        $manager = $this->memberOf($this->workspace, Role::Manager);
+        $other = Workspace::factory()->create();
+        $this->actingAs($manager)->get(route('bookslot.dashboard', $this->workspace->slug))->assertOk();
+        $this->get(route('bookslot.dashboard', $other->slug))->assertNotFound();
+        $this->post(route('bookslot.staff.store', $this->workspace->slug), [
+            'user_id' => $manager->id, 'timezone' => 'America/New_York',
+        ])->assertStatus(303);
+        $this->assertDatabaseHas('booking_staff', ['user_id' => $manager->id, 'workspace_id' => $this->workspace->id]);
+        $member = $this->memberOf($this->workspace);
+        $this->actingAs($member)->put(route('bookslot.hours', [$this->workspace->slug, $this->staff->id]), [
+            'hours' => [1 => ['start' => '09:00', 'end' => '12:00']],
+        ])->assertForbidden();
+    }
+
+    public function test_dst_skips_missing_times_and_labels_repeated_hours(): void
+    {
+        $this->service->update(['duration' => 15]);
+        $this->staff->update(['timezone' => 'America/New_York', 'weekly_hours' => [7 => ['start' => '00:00', 'end' => '05:00']]]);
+        $this->travelTo(CarbonImmutable::parse('2027-03-13 08:00 UTC'));
+        $slots = app(Availability::class)->slots($this->service, $this->staff, '2027-03-14', 'America/New_York');
+        $this->assertNotContains('2:30 am (-05:00)', array_column($slots, 'label'));
+        $this->assertContains('3:00 am (-04:00)', array_column($slots, 'label'));
+
+        $this->travelTo(CarbonImmutable::parse('2027-11-06 08:00 UTC'));
+        $slots = app(Availability::class)->slots($this->service, $this->staff, '2027-11-07', 'America/New_York');
+        $this->assertContains('1:30 am (-04:00)', array_column($slots, 'label'));
+        $this->assertContains('1:30 am (-05:00)', array_column($slots, 'label'));
+    }
+
+    public function test_reminder_is_enqueued_once_and_cancelled_revision_is_skipped(): void
+    {
+        $this->post($this->bookingUrl(), $this->input('09:00'))->assertStatus(303);
+        $this->artisan('bookslot:reminders')->assertSuccessful();
+        $this->artisan('bookslot:reminders')->assertSuccessful();
+        $delivery = Delivery::query()->where('event_key', 'like', '%:reminder')->sole();
+        $this->assertNotNull(Outbox::build($delivery));
+
+        $this->post(route('booking.change'), ['intent' => 'cancel', 'revision' => 1])->assertStatus(303);
+        $this->assertNull(Outbox::build($delivery->fresh()));
+    }
+
+    private function bookingUrl(): string
+    {
+        return route('booking.show', [$this->workspace->slug, $this->service->slug]);
+    }
+
+    private function at(string $time): int
+    {
+        return CarbonImmutable::parse("2027-01-11 {$time} UTC")->timestamp;
+    }
+
+    private function input(string $time): array
+    {
+        return [
+            'staff' => $this->staff->id, 'starts_at' => $this->at($time), 'timezone' => 'UTC',
+            'request_key' => (string) Str::uuid(), 'name' => 'Mira Patel', 'email' => 'mira@example.org',
+        ];
+    }
+}

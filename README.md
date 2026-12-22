@@ -1,0 +1,50 @@
+# BookSlot
+
+BookSlot is a self-hosted appointment scheduler for small studios, consultants and service businesses. Publish a booking page for each service, let visitors pick a time in their own timezone and manage upcoming appointments from a workspace calendar.
+
+## Features
+
+- Publish services with a duration, buffers, minimum notice, booking window and guest change cutoff.
+- Add workspace members as staff. Each staff member can maintain weekly hours and close individual dates.
+- Share `/book/{workspace}` for the service list or `/book/{workspace}/{service}` for a specific service.
+- Confirm an appointment without a guest account. Guests get a private link to reschedule with the same staff member or cancel.
+- Send confirmations and changes through the starter's email outbox. Optional cron processes queued mail and reminder events.
+- Use the inherited Laravel SaaS Starter for accounts, workspace roles, private uploads, the browser installer and backups. See [.starter-origin](.starter-origin) for the source revision.
+
+## Start locally
+
+Use PHP 8.3 or 8.4, Composer, Node.js 22 and a supported database. MySQL 8.4 and MariaDB 10.11 are the shared-hosting targets. SQLite works for local testing.
+
+```bash
+composer install
+npm ci --ignore-scripts
+npm run build
+cp .env.example .env
+php artisan key:generate
+# Configure the database in .env before running the installer.
+php artisan starter:install
+php artisan serve
+```
+
+1. Sign in and open **Bookings** in your workspace.
+2. Add your account as a staff member and save weekly hours in your timezone.
+3. Publish a service and select its staff.
+4. Open its booking link in a private browser window. Confirm an appointment and check both the confirmation page and the staff calendar.
+
+## Host on cPanel or DirectAdmin
+
+See [Install](docs/INSTALL.md), [Hosting](docs/HOSTING.md) and [Recovery](docs/RECOVERY.md). Use the `public/` directory as the web root. Build production assets and Composer dependencies before uploading to a host without those tools.
+
+Configure SMTP to send real confirmations. Set `MAIL_MAILER=array` in a disposable demo so the app keeps outgoing messages in memory. The development `log` transport writes message bodies, including private booking links. Configure the web server or proxy to redact paths under `/manage/` from access logs. Keep `APP_KEY` and database backups private.
+
+Run Laravel's scheduler to send timed reminders. A reminder is queued for a confirmed appointment within 24 hours of its start. Booking and on-screen management work without cron. Use **Installation** to inspect delivery failures and retry them.
+
+## Scope
+
+This first version supports one weekly opening interval per staff member per day and whole-day closures. Pausing a service hides it from public booking and preserves existing appointments. Guests can reschedule with the original staff member. Use a new service if duration or eligibility changes. Appointments may begin during a repeated daylight-saving hour. The app labels both offsets and skips windows that cross a clock change. External calendars, payments, group bookings and video links are outside this version.
+
+## Development
+
+Run `php artisan test` for the inherited and BookSlot feature tests. Locally, the installer test for MySQL or MariaDB is skipped until its separate test database is configured. See [Hosting](docs/HOSTING.md) for infrastructure requirements and [Security policy](SECURITY.md) for reporting instructions.
+
+MIT. See [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

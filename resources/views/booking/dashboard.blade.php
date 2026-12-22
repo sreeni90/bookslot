@@ -42,6 +42,27 @@
         {{ $appointments->links() }}
     </section>
 
+    @if ($pendingMail->isNotEmpty())
+        <section class="card mb-5">
+            <h2 class="text-lg font-semibold">Booking email outbox</h2>
+            <p class="mt-1 text-sm text-zinc-600 dark:text-zinc-300">Showing up to 20 pending or failed messages.</p>
+            <ul class="mt-2 divide-y divide-zinc-200 dark:divide-zinc-700">
+                @foreach ($pendingMail as $delivery)
+                    <li class="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+                        <div>
+                            <p class="break-all">{{ $delivery->recipient }}</p>
+                            <p class="text-zinc-600 dark:text-zinc-300">{{ $delivery->tries }} attempts @if ($delivery->last_error_code) · {{ $delivery->last_error_code }} @endif</p>
+                        </div>
+                        <form method="post" action="{{ route('deliveries.retry', [$workspace->slug, $delivery->id]) }}">
+                            @csrf
+                            <button class="btn-secondary">Retry email</button>
+                        </form>
+                    </li>
+                @endforeach
+            </ul>
+        </section>
+    @endif
+
     @if ($canManage)
         <section class="card mb-5">
             <h2 class="mb-3 text-lg font-semibold">Services</h2>

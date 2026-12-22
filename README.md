@@ -37,7 +37,7 @@ See [Install](docs/INSTALL.md), [Hosting](docs/HOSTING.md) and [Recovery](docs/R
 
 Configure SMTP to send real confirmations. Set `MAIL_MAILER=array` in a disposable demo so the app keeps outgoing messages in memory. The development `log` transport writes message bodies, including private booking links. Configure the web server or proxy to redact paths under `/manage/` from access logs. Keep `APP_KEY` and database backups private.
 
-Run Laravel's scheduler to send timed reminders. A reminder is queued for a confirmed appointment within 24 hours of its start. Booking and on-screen management work without cron. Use **Installation** to inspect delivery failures and retry them.
+Run Laravel's scheduler to send timed reminders. A reminder is queued for a confirmed appointment within 24 hours of its start. Booking and on-screen management work without cron. Workspace owners can inspect pending booking messages and retry them from **Bookings**.
 
 ## Scope
 

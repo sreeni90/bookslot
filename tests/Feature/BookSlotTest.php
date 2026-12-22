@@ -121,6 +121,16 @@ class BookSlotTest extends TestCase
         ])->assertForbidden();
     }
 
+    public function test_only_owner_sees_booking_email_retry_controls(): void
+    {
+        $this->post($this->bookingUrl(), $this->input('09:00'))->assertStatus(303);
+        Delivery::query()->where('kind', 'booking')->update(['state' => Delivery::FAILED]);
+        $url = route('bookslot.dashboard', $this->workspace->slug);
+
+        $this->actingAs($this->workspace->owner)->get($url)->assertOk()->assertSee('Retry email');
+        $this->actingAs($this->memberOf($this->workspace, Role::Manager))->get($url)->assertOk()->assertDontSee('Retry email');
+    }
+
     public function test_dst_skips_missing_times_and_labels_repeated_hours(): void
     {
         $this->service->update(['duration' => 15]);

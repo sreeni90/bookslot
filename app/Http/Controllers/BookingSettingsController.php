@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Booking;
 use App\Models\BookingService;
 use App\Models\BookingStaff;
+use App\Models\Delivery;
 use App\Models\Workspace;
 use App\Support\CurrentWorkspace;
 use App\Support\Scheduler;
@@ -47,8 +48,12 @@ class BookingSettingsController extends Controller
             }, fn ($query) => $query->where('starts_at', '>=', now()->startOfDay()->timestamp))
             ->orderBy('starts_at')->paginate(20)->withQueryString();
         $cron = Scheduler::isRunning();
+        $pendingMail = Gate::allows('retryDelivery', $workspace)
+            ? $workspace->deliveries()->where('kind', 'booking')->whereIn('state', [Delivery::PENDING, Delivery::FAILED])
+                ->latest('id')->limit(20)->get(['id', 'recipient', 'tries', 'last_error_code'])
+            : collect();
 
-        return view('booking.dashboard', compact('workspace', 'staffList', 'services', 'availableMembers', 'canManage', 'appointments', 'cron', 'date', 'filterStaff'));
+        return view('booking.dashboard', compact('workspace', 'staffList', 'services', 'availableMembers', 'canManage', 'appointments', 'cron', 'date', 'filterStaff', 'pendingMail'));
     }
 
     public function createStaff(Request $request)

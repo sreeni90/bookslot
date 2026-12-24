@@ -27,7 +27,7 @@
                 <li class="grid gap-2 py-3 text-sm sm:grid-cols-[1fr_1fr_auto]">
                     <div>
                         <p class="font-medium">{{ $appointment->startsIn($workspace->timezone)->format('D, j M · g:i a T') }}</p>
-                        <p>{{ $appointment->service->name }} · {{ $appointment->staff->user->name }}</p>
+                        <p>{{ $appointment->serviceName() }} · {{ $appointment->staff->user->name }}</p>
                     </div>
                     <div class="min-w-0">
                         <p class="break-words">{{ $appointment->guest_name }}</p>
@@ -77,35 +77,23 @@
                             @endif
                             <span class="ml-1 text-zinc-600 dark:text-zinc-300">{{ $service->duration }} min · {{ $service->active ? 'Published' : 'Paused' }}</span>
                         </div>
-                        <form method="post" action="{{ route('bookslot.services.visibility', [$workspace->slug, $service->id]) }}">
-                            @csrf @method('PATCH')
-                            <input type="hidden" name="active" value="{{ $service->active ? 0 : 1 }}">
-                            <button class="btn-secondary">{{ $service->active ? 'Pause' : 'Publish' }}</button>
-                        </form>
+                        <div class="flex flex-wrap gap-2">
+                            <a class="btn-secondary" href="{{ route('bookslot.services.edit', [$workspace->slug, $service->id]) }}" aria-label="Edit {{ $service->name }}">Edit</a>
+                            <form method="post" action="{{ route('bookslot.services.visibility', [$workspace->slug, $service->id]) }}">
+                                @csrf @method('PATCH')
+                                <input type="hidden" name="active" value="{{ $service->active ? 0 : 1 }}">
+                                <button class="btn-secondary">{{ $service->active ? 'Pause' : 'Publish' }}</button>
+                            </form>
+                        </div>
                     </li>
                 @endforeach
             </ul>
             @if ($staffList->isNotEmpty())
-                <details @if ($errors->hasAny(['name', 'slug', 'duration', 'staff.*'])) open @endif>
+                <details @if ($errors->hasAny(['name', 'slug', 'description', 'duration', 'horizon_days', 'buffer_before', 'buffer_after', 'notice_hours', 'cutoff_hours', 'staff', 'staff.*'])) open @endif>
                     <summary class="cursor-pointer font-semibold">Add a service</summary>
                     <form method="post" action="{{ route('bookslot.services.store', $workspace->slug) }}" class="mt-3">
                         @csrf
-                        <div class="grid gap-x-4 sm:grid-cols-2">
-                            <x-field name="name" label="Service name" maxlength="100" required />
-                            <x-field name="slug" label="Booking URL slug" help="Use lowercase letters, numbers and hyphens." maxlength="60" required />
-                            <x-field name="duration" label="Duration in minutes" type="number" value="60" min="15" max="240" step="15" required />
-                            <x-field name="horizon_days" label="Booking window in days" type="number" value="60" min="7" max="90" required />
-                            <x-field name="buffer_before" label="Buffer before in minutes" type="number" value="0" min="0" max="120" required />
-                            <x-field name="buffer_after" label="Buffer after in minutes" type="number" value="0" min="0" max="120" required />
-                            <x-field name="notice_hours" label="Minimum notice in hours" type="number" value="24" min="0" max="168" required />
-                            <x-field name="cutoff_hours" label="Change cutoff in hours" type="number" value="24" min="0" max="168" required />
-                        </div>
-                        <fieldset class="mb-4 grid gap-2">
-                            <legend class="mb-2 text-sm font-medium">Eligible staff</legend>
-                            @foreach ($staffList as $profile)
-                                <label class="text-sm"><input type="checkbox" name="staff[]" value="{{ $profile->id }}" @checked(in_array($profile->id, old('staff', [])))> {{ $profile->user->name }}</label>
-                            @endforeach
-                        </fieldset>
+                        @include('booking.service-fields', ['editingService' => null, 'selectedStaff' => []])
                         <button class="btn-primary">Publish service</button>
                     </form>
                 </details>
@@ -136,7 +124,7 @@
         @endif
 
         @forelse ($staffList as $profile)
-            <details class="border-t border-zinc-200 py-4 dark:border-zinc-700" @if($staffList->count() === 1 || $errors->has('hours')) open @endif>
+            <details class="border-t border-zinc-200 py-4 dark:border-zinc-700" @if($staffList->count() === 1 || $errors->hasAny(['hours', 'block_date', 'block_start', 'block_end'])) open @endif>
                 <summary class="cursor-pointer font-semibold">{{ $profile->user->name }} <span class="ml-2 text-sm font-normal">{{ $profile->timezone }}</span></summary>
                 <div class="mt-3 grid gap-6 sm:grid-cols-2">
                     <form method="post" action="{{ route('bookslot.hours', [$workspace->slug, $profile->id]) }}">
@@ -169,6 +157,27 @@
                                     <form method="post" action="{{ route('bookslot.closures.destroy', [$workspace->slug, $profile->id, $closure->id]) }}">
                                         @csrf @method('DELETE')
                                         <button class="btn-secondary">Reopen</button>
+                                    </form>
+                                </li>
+                            @endforeach
+                        </ul>
+                        <h3 class="mt-6 mb-2 font-medium">Block part of a day</h3>
+                        <p class="mb-3 text-sm text-zinc-600 dark:text-zinc-300">Use {{ $profile->timezone }} local time.</p>
+                        <form class="flex flex-wrap items-end gap-2" method="post" action="{{ route('bookslot.time-blocks.store', [$workspace->slug, $profile->id]) }}">
+                            @csrf
+                            <label class="text-sm">Date<input class="field-input" type="date" name="block_date" required></label>
+                            <label class="text-sm">From<input class="field-input" type="time" name="block_start" required></label>
+                            <label class="text-sm">Until<input class="field-input" type="time" name="block_end" required></label>
+                            <button class="btn-secondary">Block time</button>
+                        </form>
+                        <ul class="mt-2">
+                            @foreach ($profile->timeBlocks as $block)
+                                <li class="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200 py-2 text-sm dark:border-zinc-700">
+                                    {{ \Carbon\CarbonImmutable::createFromTimestamp($block->starts_at, $profile->timezone)->format('D, j M Y · g:i a') }}
+                                    to {{ \Carbon\CarbonImmutable::createFromTimestamp($block->ends_at, $profile->timezone)->format('g:i a') }}
+                                    <form method="post" action="{{ route('bookslot.time-blocks.destroy', [$workspace->slug, $profile->id, $block->id]) }}">
+                                        @csrf @method('DELETE')
+                                        <button class="btn-secondary">Remove block</button>
                                     </form>
                                 </li>
                             @endforeach

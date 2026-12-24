@@ -7,6 +7,7 @@ use App\Actions\Booking\ManageAppointment;
 use App\Models\Booking;
 use App\Models\BookingService;
 use App\Models\Workspace;
+use App\Support\AppointmentCalendar;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
@@ -55,6 +56,7 @@ class PublicBookingController extends Controller
             'name' => ['required', 'string', 'max:100'],
             'email' => ['required', 'email:rfc', 'max:254'],
             'request_key' => ['required', 'uuid'],
+            'terms_revision' => ['required', 'integer', 'min:1'],
         ]);
 
         $key = hash('sha256', $request->session()->token().'|'.$input['request_key']);
@@ -82,11 +84,22 @@ class PublicBookingController extends Controller
         $eligible = $booking->service->active
             && $booking->service->staff()->active()->whereKey($booking->booking_staff_id)->exists();
         $slots = $booking->canChange() && $eligible
-            ? $this->availability->slots($booking->service, $booking->staff, $day, $booking->guest_timezone, $booking->id)
+            ? $this->availability->slots($booking->service, $booking->staff, $day, $booking->guest_timezone, $booking)
             : [];
         unset($slots[$booking->starts_at]);
 
         return view('booking.manage', compact('booking', 'slots', 'day', 'eligible'));
+    }
+
+    public function calendar(Request $request)
+    {
+        $booking = $this->authorizedBooking($request);
+        abort_if($booking->cancelled_at !== null, 404);
+
+        return response(AppointmentCalendar::event($booking), 200, [
+            'Content-Type' => 'text/calendar; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="bookslot-appointment.ics"',
+        ]);
     }
 
     public function change(Request $request)

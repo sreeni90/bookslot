@@ -1,4 +1,4 @@
-{{ $booking->service->name }} with {{ $booking->staff->user->name }}
+{{ $booking->serviceName() }} with {{ $booking->staff->user->name }}
 {{ $booking->workspace->name }}
 
 Appointment {{ $event }}

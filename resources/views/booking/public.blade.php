@@ -4,6 +4,10 @@
         <span>{{ $service->duration }} minutes</span>
     </div>
 
+    @if ($service->description)
+        <p class="mb-5 whitespace-pre-line break-words">{{ $service->description }}</p>
+    @endif
+
     @if ($staff->isEmpty())
         <p>No staff are currently available for this service.</p>
     @else
@@ -30,6 +34,7 @@
                     @csrf
                     <input type="hidden" name="staff" value="{{ $selected->id }}">
                     <input type="hidden" name="timezone" value="{{ $timezone }}">
+                    <input type="hidden" name="terms_revision" value="{{ $service->terms_revision }}">
                     <input type="hidden" name="request_key" value="{{ old('request_key', $requestKey) }}">
                     <fieldset>
                         <legend class="mb-2 text-sm font-medium">Available times</legend>

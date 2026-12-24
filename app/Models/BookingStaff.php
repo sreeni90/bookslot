@@ -28,6 +28,11 @@ class BookingStaff extends Model
         return $this->hasMany(BookingClosure::class);
     }
 
+    public function timeBlocks(): HasMany
+    {
+        return $this->hasMany(BookingTimeBlock::class);
+    }
+
     public function scopeActive(Builder $query): Builder
     {
         return $query->whereExists(

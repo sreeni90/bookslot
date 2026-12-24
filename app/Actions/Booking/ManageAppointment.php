@@ -30,6 +30,7 @@ class ManageAppointment
                 }
 
                 $service = BookingService::query()->whereKey($service->id)->where('active', true)->lockForUpdate()->firstOrFail();
+                abort_unless($service->terms_revision === (int) $input['terms_revision'], 409, 'The service details have changed. Review the current times before confirming.');
                 $this->requireEligibleStaff($service, $staff);
                 $slot = $this->requireSlot($service, $staff, $input['starts_at'], $input['timezone']);
                 $booking = new Booking($slot + [
@@ -40,6 +41,8 @@ class ManageAppointment
                     'guest_name' => $input['name'],
                     'guest_email' => $input['email'],
                     'guest_timezone' => $input['timezone'],
+                    'service_name' => $service->name,
+                    'change_cutoff_hours' => $service->cutoff_hours,
                     'request_key' => $requestKey,
                     'revision' => 1,
                 ]);
@@ -82,9 +85,10 @@ class ManageAppointment
             if ($start === null) {
                 $booking->cancelled_at = now();
             } else {
-                abort_unless($booking->service->active, 409, 'This service is no longer accepting bookings.');
-                $this->requireEligibleStaff($booking->service, $staff);
-                $booking->fill($this->requireSlot($booking->service, $staff, $start, $booking->guest_timezone, $booking->id));
+                $service = BookingService::query()->whereKey($booking->booking_service_id)->lockForUpdate()->firstOrFail();
+                abort_unless($service->active, 409, 'This service is no longer accepting bookings.');
+                $this->requireEligibleStaff($service, $staff);
+                $booking->fill($this->requireSlot($service, $staff, $start, $booking->guest_timezone, $booking));
             }
 
             $booking->revision++;
@@ -118,13 +122,13 @@ class ManageAppointment
     private function requireEligibleStaff(BookingService $service, BookingStaff $staff): void
     {
         abort_unless($service->staff()->active()->where('booking_staff.workspace_id', $service->workspace_id)
-            ->whereKey($staff->id)->exists(), 404);
+            ->whereKey($staff->id)->lockForUpdate()->first(['booking_staff.id']), 404);
     }
 
-    private function requireSlot(BookingService $service, BookingStaff $staff, int $start, string $timezone, ?int $ignore = null): array
+    private function requireSlot(BookingService $service, BookingStaff $staff, int $start, string $timezone, ?Booking $rescheduling = null): array
     {
         $date = CarbonImmutable::createFromTimestamp($start, $timezone)->toDateString();
-        $slot = $this->availability->slots($service, $staff, $date, $timezone, $ignore)[$start] ?? null;
+        $slot = $this->availability->slots($service, $staff, $date, $timezone, $rescheduling)[$start] ?? null;
         abort_unless($slot, 409, 'This time is unavailable. Go back to the booking page and refresh for current times.');
         unset($slot['label']);
 

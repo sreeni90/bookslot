@@ -37,9 +37,14 @@ class Booking extends Model
         return CarbonImmutable::createFromTimestamp($this->starts_at, $timezone);
     }
 
+    public function serviceName(): string
+    {
+        return $this->service_name ?? $this->service->name;
+    }
+
     public function canChange(): bool
     {
         return $this->cancelled_at === null
-            && $this->starts_at > now()->timestamp + $this->service->cutoff_hours * 3600;
+            && $this->starts_at > now()->timestamp + ($this->change_cutoff_hours ?? $this->service->cutoff_hours) * 3600;
     }
 }

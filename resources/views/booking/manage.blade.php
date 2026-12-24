@@ -1,12 +1,17 @@
 <x-layouts.guest :title="$booking->cancelled_at ? 'Appointment cancelled' : 'Your appointment'">
     <section class="card mb-4">
-        <h2 class="text-lg font-semibold">{{ $booking->service->name }}</h2>
+        <h2 class="text-lg font-semibold">{{ $booking->serviceName() }}</h2>
         <p class="mt-1 text-sm">{{ $booking->workspace->name }} · {{ $booking->staff->user->name }}</p>
         <dl class="mt-4 grid gap-3 text-sm">
             <div><dt class="font-medium">Your time</dt><dd>{{ $booking->startsIn($booking->guest_timezone)->format('D, j M Y, g:i a T (P)') }}</dd></div>
             <div><dt class="font-medium">Staff time</dt><dd>{{ $booking->startsIn($booking->staff->timezone)->format('D, j M Y, g:i a T (P)') }}</dd></div>
+            <div><dt class="font-medium">Duration</dt><dd>{{ intdiv($booking->ends_at - $booking->starts_at, 60) }} minutes</dd></div>
             <div><dt class="font-medium">Reference</dt><dd class="break-all font-mono text-xs">{{ $booking->reference }}</dd></div>
         </dl>
+        @unless ($booking->cancelled_at)
+            <a class="btn-secondary mt-4" href="{{ route('booking.calendar') }}">Download calendar event</a>
+            <p class="mt-1 text-xs text-zinc-600 dark:text-zinc-300">Import the file into your calendar. If the appointment changes, update the event there too.</p>
+        @endunless
         @if (! $booking->cancelled_at && $booking->starts_at > now()->timestamp)
             <a class="mt-4 inline-block text-sm font-medium text-teal-700 underline dark:text-teal-300" href="{{ route('booking.exchange', $booking->token_encrypted) }}">Private appointment link</a>
             <p class="mt-1 text-xs text-zinc-600 dark:text-zinc-300">Keep this link private. You can use it from another device.</p>

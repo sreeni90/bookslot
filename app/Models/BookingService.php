@@ -9,12 +9,12 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 class BookingService extends Model
 {
     protected $fillable = [
-        'name', 'slug', 'duration', 'buffer_before', 'buffer_after', 'notice_hours', 'cutoff_hours', 'horizon_days', 'active',
+        'name', 'slug', 'description', 'duration', 'buffer_before', 'buffer_after', 'notice_hours', 'cutoff_hours', 'horizon_days', 'active',
     ];
 
     protected function casts(): array
     {
-        return ['active' => 'boolean'];
+        return ['active' => 'boolean', 'terms_revision' => 'integer'];
     }
 
     public function workspace(): BelongsTo

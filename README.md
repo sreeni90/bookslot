@@ -4,10 +4,10 @@ BookSlot is a self-hosted appointment scheduler for small studios, consultants a
 
 ## Features
 
-- Publish services with a duration, buffers, minimum notice, booking window and guest change cutoff.
-- Add workspace members as staff. Each staff member can maintain weekly hours and close individual dates.
+- Publish and edit services with a description, duration, buffers, minimum notice, booking window and guest change cutoff. Confirmed bookings keep their original terms.
+- Add workspace members as staff. Each staff member can maintain weekly hours and block entire dates or parts of a day.
 - Share `/book/{workspace}` for the service list or `/book/{workspace}/{service}` for a specific service.
-- Confirm an appointment without a guest account. Guests get a private link to reschedule with the same staff member or cancel.
+- Confirm an appointment without a guest account. Guests get a private link to reschedule with the same staff member or cancel. Guests can download the appointment as a calendar event.
 - Send confirmations and changes through the starter's email outbox. Optional cron processes queued mail and reminder events.
 - Use the inherited Laravel SaaS Starter for accounts, workspace roles, private uploads, the browser installer and backups. See [.starter-origin](.starter-origin) for the source revision.
 
@@ -49,7 +49,7 @@ Run Laravel's scheduler to send timed reminders. A reminder is queued for a conf
 
 ## Scope
 
-This first version supports one weekly opening interval per staff member per day and whole-day closures. Pausing a service hides it from public booking and preserves existing appointments. Guests can reschedule with the original staff member. Use a new service if duration or eligibility changes. Appointments may begin during a repeated daylight-saving hour. The app labels both offsets and skips windows that cross a clock change. External calendars, payments, group bookings and video links are outside this version.
+BookSlot v0.2.0 supports one weekly opening interval per staff member per day, whole-day closures and one-off time blocks. Public service URLs stay stable when you edit a service. Pausing a service preserves existing appointments. Guests can reschedule with their original staff member while that person remains eligible. The app labels repeated daylight-saving hours by offset and skips slots that cross a clock change. Calendar downloads are one-time imports. External calendar sync, payments, group bookings and video links are outside this version. See the [v0.2.0 feature plan](docs/V0.2.0.md).
 
 ## Development
 

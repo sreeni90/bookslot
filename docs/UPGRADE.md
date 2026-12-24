@@ -6,14 +6,14 @@ Keep the current release available until the new one passes its checks. Never re
 
 | Upgrading to | From |
 | --- | --- |
-| 0.1.0 | First release; there is nothing to upgrade from yet. |
+| 0.2.0 | 0.1.0, including the security preview |
 
-Each release lists here which earlier versions it accepts.
+The v0.2.0 migration copies the current service name and change cutoff onto existing appointments. It keeps their times and buffers and adds a table for partial-day time off.
 
 ## Steps
 
 1. Read the changelog for the new version. Compare required PHP extensions, new environment keys and database changes.
-2. Try the new release on a private staging copy with outbound mail off (`MAIL_MAILER=log`).
+2. Try the new release on a private staging copy with outbound mail off (`MAIL_MAILER=unconfigured`).
 3. Put the live site in maintenance mode: `php artisan down` (or upload a maintenance page if you have no shell). Pause cron.
 4. Take a backup: `php artisan starter:backup --password=...`, plus a copy of `.env`. Keep both outside the hosting account.
 5. Verify the new ZIP's checksum and extract it into a new private folder.
@@ -21,7 +21,7 @@ Each release lists here which earlier versions it accepts.
 7. Run the migrations once: `php artisan migrate --force`.
 8. Clear stale caches: `php artisan optimize:clear`.
 9. Switch the document root to the new `public/` folder.
-10. Sign in, open a workspace, upload and download a file, and send a test email. Then `php artisan up` and resume cron.
+10. Sign in, check an existing appointment and its calendar download, and send a test email. Then `php artisan up` and resume cron.
 
 ## If the upgrade fails
 

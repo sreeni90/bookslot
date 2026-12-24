@@ -4,6 +4,8 @@
         <a class="btn-secondary" href="{{ route('booking.show', request()->route()->parameters()) }}">See current times</a>
     @elseif(request()->routeIs('booking.change'))
         <a class="btn-secondary" href="{{ route('booking.manage') }}">View appointment</a>
+    @elseif(request()->routeIs('bookslot.services.update'))
+        <a class="btn-secondary" href="{{ route('bookslot.services.edit', [$currentWorkspace->slug, request()->route('service')]) }}">Reopen service editor</a>
     @elseif(isset($currentWorkspace))
         <a class="btn-secondary" href="{{ route('bookslot.dashboard', $currentWorkspace->slug) }}">Return to bookings</a>
     @endif

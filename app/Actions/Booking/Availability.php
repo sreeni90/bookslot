@@ -13,7 +13,7 @@ class Availability
     public const STEP = 900;
 
     /** Generate slots for a calendar date in the guest's timezone. */
-    public function slots(BookingService $service, BookingStaff $staff, string $date, string $timezone, ?int $ignore = null): array
+    public function slots(BookingService $service, BookingStaff $staff, string $date, string $timezone, ?Booking $rescheduling = null): array
     {
         $day = CarbonImmutable::parse($date, $timezone)->startOfDay();
         if ($day->toDateString() !== $date) {
@@ -28,9 +28,9 @@ class Availability
             return [];
         }
 
-        $duration = $service->duration * 60;
-        $before = $service->buffer_before * 60;
-        $after = $service->buffer_after * 60;
+        $duration = $rescheduling ? $rescheduling->ends_at - $rescheduling->starts_at : $service->duration * 60;
+        $before = $rescheduling ? $rescheduling->starts_at - $rescheduling->busy_from : $service->buffer_before * 60;
+        $after = $rescheduling ? $rescheduling->busy_until - $rescheduling->ends_at : $service->buffer_after * 60;
         $zone = new DateTimeZone($staff->timezone);
         $closures = $staff->closures()
             ->whereBetween('local_date', [
@@ -40,8 +40,10 @@ class Availability
         $busy = Booking::query()->where('booking_staff_id', $staff->id)
             ->whereNull('cancelled_at')->where('busy_from', '<', $endOfDay + $duration + $after)
             ->where('busy_until', '>', $startOfDay - $before)
-            ->when($ignore !== null, fn ($query) => $query->whereKeyNot($ignore))
+            ->when($rescheduling, fn ($query) => $query->whereKeyNot($rescheduling->id))
             ->get(['busy_from', 'busy_until']);
+        $blocks = $staff->timeBlocks()->where('starts_at', '<', $endOfDay + $duration + $after)
+            ->where('ends_at', '>', $startOfDay - $before)->get(['starts_at', 'ends_at']);
 
         $slots = [];
         // Iterate real instants. A repeated time is emitted twice with distinct offsets,
@@ -68,7 +70,8 @@ class Availability
                 continue;
             }
 
-            if ($busy->contains(fn (Booking $item) => $item->busy_from < $until && $item->busy_until > $from)) {
+            if ($busy->contains(fn (Booking $item) => $item->busy_from < $until && $item->busy_until > $from)
+                || $blocks->contains(fn ($block) => $block->starts_at < $until && $block->ends_at > $from)) {
                 continue;
             }
 

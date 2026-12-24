@@ -12,7 +12,7 @@ cd "$ROOT"
 
 NAME="$(basename "$(git rev-parse --show-toplevel)")"
 NAME="${RELEASE_NAME:-$NAME}"
-VERSION="${1:-$(cat STARTER_VERSION)}"
+VERSION="${1:-$(cat VERSION)}"
 OUT_DIR="$ROOT/build/release"
 STAGE="$(mktemp -d)"
 trap 'rm -rf -- "${STAGE:?}"' EXIT

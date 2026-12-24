@@ -172,6 +172,132 @@ class BookSlotTest extends TestCase
         $this->assertNull($second->fresh()->cancelled_at);
     }
 
+    public function test_edit_updates_new_bookings_and_preserves_existing_appointment_terms(): void
+    {
+        $this->service->update(['buffer_after' => 15]);
+        $this->post($this->bookingUrl(), $this->input('09:00'))->assertStatus(303);
+        $original = Booking::query()->sole();
+        $edit = route('bookslot.services.edit', [$this->workspace->slug, $this->service->id]);
+        $update = route('bookslot.services.update', [$this->workspace->slug, $this->service->id]);
+        $this->actingAs($this->workspace->owner)->get($edit)->assertOk()->assertSee('Edit service');
+        $form = $this->serviceForm(['duration' => 30, 'cutoff_hours' => 12, 'name' => 'Quick check-in']);
+        $this->put($update, $form)->assertStatus(303);
+        $this->put($update, $form)->assertConflict()->assertSee('Reopen service editor');
+        $this->get($this->bookingUrl())->assertOk()->assertSee('Quick check-in')->assertSee('Discuss your next steps');
+        $this->post($this->bookingUrl(), $this->input('13:00'))->assertConflict();
+
+        $this->post(route('booking.change'), [
+            'intent' => 'reschedule', 'starts_at' => $this->at('11:00'), 'revision' => 1, 'reference' => $original->reference,
+        ])->assertStatus(303);
+
+        $this->get(route('booking.manage'))->assertOk()->assertSee('Consultation');
+        $original->refresh();
+        $this->assertSame($this->at('12:00'), $original->ends_at);
+        $this->assertSame($this->at('12:15'), $original->busy_until);
+        $this->assertSame(0, $original->change_cutoff_hours);
+
+        $this->post($this->bookingUrl(), array_replace($this->input('13:00'), ['terms_revision' => 2]))
+            ->assertStatus(303);
+        $new = Booking::query()->whereKeyNot($original->id)->sole();
+        $this->assertSame($this->at('13:30'), $new->ends_at);
+        $this->assertSame('Quick check-in', $new->service_name);
+        $this->assertSame(12, $new->change_cutoff_hours);
+    }
+
+    public function test_service_editor_rejects_ordinary_members_and_cross_workspace_staff(): void
+    {
+        $url = route('bookslot.services.update', [$this->workspace->slug, $this->service->id]);
+        $this->actingAs($this->staff->user)->put($url, $this->serviceForm())->assertForbidden();
+
+        $otherWorkspace = Workspace::factory()->create();
+        $otherStaff = BookingStaff::query()->create([
+            'workspace_id' => $otherWorkspace->id, 'user_id' => $otherWorkspace->owner_user_id,
+            'timezone' => 'UTC', 'weekly_hours' => [],
+        ]);
+        $this->actingAs($this->workspace->owner)->put($url, $this->serviceForm(['staff' => [$otherStaff->id]]))->assertNotFound();
+        $this->assertSame([$this->staff->id], $this->service->staff()->pluck('booking_staff.id')->all());
+    }
+
+    public function test_partial_time_off_respects_appointment_buffers_and_can_be_removed(): void
+    {
+        $url = route('bookslot.time-blocks.store', [$this->workspace->slug, $this->staff->id]);
+        $this->actingAs($this->staff->user)->post($url, [
+            'block_date' => '2027-01-11', 'block_start' => '10:15', 'block_end' => '11:00',
+        ])->assertStatus(303);
+        $this->service->update(['buffer_after' => 15]);
+        $this->post($this->bookingUrl(), $this->input('09:15'))->assertConflict();
+        $this->post($this->bookingUrl(), $this->input('09:00'))->assertStatus(303);
+        $this->post($this->bookingUrl(), $this->input('11:00'))->assertStatus(303);
+
+        $this->post($url, [
+            'block_date' => '2027-01-11', 'block_start' => '12:00', 'block_end' => '12:30',
+        ])->assertConflict();
+
+        $block = $this->staff->timeBlocks()->sole();
+        $this->delete(route('bookslot.time-blocks.destroy', [$this->workspace->slug, $this->staff->id, $block->id]))
+            ->assertStatus(303);
+        $this->assertDatabaseCount('booking_time_blocks', 0);
+        $this->service->update(['duration' => 30, 'buffer_after' => 0]);
+        $this->post($this->bookingUrl(), $this->input('10:15'))->assertStatus(303);
+    }
+
+    public function test_partial_time_off_rejects_ambiguous_and_missing_local_times(): void
+    {
+        $this->staff->update(['timezone' => 'America/New_York']);
+        $url = route('bookslot.time-blocks.store', [$this->workspace->slug, $this->staff->id]);
+        $this->actingAs($this->staff->user)->post($url, [
+            'block_date' => '2027-11-07', 'block_start' => '01:30', 'block_end' => '03:00',
+        ])->assertSessionHasErrors('block_start');
+        $this->post($url, [
+            'block_date' => '2027-03-14', 'block_start' => '01:00', 'block_end' => '02:30',
+        ])->assertSessionHasErrors('block_end');
+        $this->assertDatabaseCount('booking_time_blocks', 0);
+    }
+
+    public function test_calendar_download_is_private_and_tracks_the_current_booking(): void
+    {
+        $calendar = route('booking.calendar');
+        $this->get($calendar)->assertNotFound();
+        $name = str_repeat('Réunion, plan;', 5);
+        $this->service->update(['name' => $name]);
+        $this->post($this->bookingUrl(), $this->input('09:00'))->assertStatus(303);
+        $booking = Booking::query()->sole();
+
+        $first = $this->get($calendar)->assertOk()
+            ->assertHeader('Content-Type', 'text/calendar; charset=UTF-8')
+            ->assertHeader('Content-Disposition', 'attachment; filename="bookslot-appointment.ics"')
+            ->assertHeader('Referrer-Policy', 'no-referrer');
+        $body = $first->getContent();
+        $this->assertStringContainsString('UID:'.$booking->reference."@bookslot\r\n", $body);
+        $this->assertStringContainsString("DTSTART:20270111T090000Z\r\n", $body);
+        $this->assertStringContainsString("DTEND:20270111T100000Z\r\n", $body);
+        $this->assertStringNotContainsString('mira@example.org', $body);
+        $this->assertStringNotContainsString($booking->token_encrypted, $body);
+        $this->assertTrue(mb_check_encoding($body, 'UTF-8'));
+        foreach (explode("\r\n", $body) as $line) {
+            $this->assertLessThanOrEqual(75, strlen($line));
+        }
+        $this->assertStringContainsString('SUMMARY:'.str_repeat('Réunion\, plan\;', 5), str_replace("\r\n ", '', $body));
+
+        $this->post(route('booking.change'), [
+            'intent' => 'reschedule', 'starts_at' => $this->at('11:00'), 'revision' => 1, 'reference' => $booking->reference,
+        ])->assertStatus(303);
+        $this->get($calendar)->assertOk()->assertSee('SEQUENCE:1')->assertSee('DTSTART:20270111T110000Z');
+        $this->post(route('booking.change'), [
+            'intent' => 'cancel', 'revision' => 2, 'reference' => $booking->reference,
+        ])->assertStatus(303);
+        $this->get($calendar)->assertNotFound();
+    }
+
+    private function serviceForm(array $overrides = []): array
+    {
+        return $overrides + [
+            'name' => 'Consultation', 'description' => 'Discuss your next steps', 'duration' => 60,
+            'buffer_before' => 0, 'buffer_after' => 0, 'notice_hours' => 0, 'cutoff_hours' => 0, 'horizon_days' => 60,
+            'staff' => [$this->staff->id], 'terms_revision' => 1,
+        ];
+    }
+
     private function bookingUrl(): string
     {
         return route('booking.show', [$this->workspace->slug, $this->service->slug]);
@@ -186,7 +312,7 @@ class BookSlotTest extends TestCase
     {
         return [
             'staff' => $this->staff->id, 'starts_at' => $this->at($time), 'timezone' => 'UTC',
-            'request_key' => (string) Str::uuid(), 'name' => 'Mira Patel', 'email' => 'mira@example.org',
+            'request_key' => (string) Str::uuid(), 'terms_revision' => 1, 'name' => 'Mira Patel', 'email' => 'mira@example.org',
         ];
     }
 }

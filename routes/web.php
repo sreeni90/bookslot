@@ -28,6 +28,7 @@ Route::get('/book/{site}', [PublicBookingController::class, 'index'])->middlewar
 Route::get('/book/{site}/{serviceSlug}', [PublicBookingController::class, 'show'])->middleware('throttle:booking-read')->name('booking.show');
 Route::post('/book/{site}/{serviceSlug}', [PublicBookingController::class, 'store'])->middleware('throttle:booking-create')->name('booking.store');
 Route::get('/manage/appointment', [PublicBookingController::class, 'manage'])->middleware('throttle:booking-read')->name('booking.manage');
+Route::get('/manage/appointment/calendar.ics', [PublicBookingController::class, 'calendar'])->middleware('throttle:booking-read')->name('booking.calendar');
 Route::post('/manage/appointment', [PublicBookingController::class, 'change'])->middleware('throttle:10,1')->name('booking.change');
 Route::get('/manage/{token}', [PublicBookingController::class, 'exchange'])
     ->where('token', '[A-Za-z0-9]{64}')->middleware('throttle:30,1')->name('booking.exchange');
@@ -93,9 +94,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('/', 'index')->name('dashboard');
             Route::post('/staff', 'createStaff')->name('staff.store');
             Route::post('/services', 'createService')->name('services.store');
+            Route::get('/services/{service}/edit', 'editService')->whereNumber('service')->name('services.edit');
+            Route::put('/services/{service}', 'updateService')->whereNumber('service')->name('services.update');
             Route::patch('/services/{service}', 'serviceVisibility')->whereNumber('service')->name('services.visibility');
             Route::put('/staff/{staff}/hours', 'availability')->whereNumber('staff')->name('hours');
             Route::post('/staff/{staff}/closures', 'closeDate')->whereNumber('staff')->name('closures.store');
+            Route::post('/staff/{staff}/time-blocks', 'blockTime')->whereNumber('staff')->name('time-blocks.store');
+            Route::delete('/staff/{staff}/time-blocks/{block}', 'unblockTime')->whereNumber(['staff', 'block'])->name('time-blocks.destroy');
             Route::delete('/staff/{staff}/closures/{closure}', 'openDate')->whereNumber(['staff', 'closure'])->name('closures.destroy');
         });
         Route::get('/members', MembersController::class)->name('workspaces.members');

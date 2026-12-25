@@ -6,41 +6,7 @@
         @endif
     </div>
 
-    <section class="card mb-5">
-        <h2 class="mb-3 text-lg font-semibold">Appointment calendar</h2>
-        <form method="get" action="{{ route('bookslot.dashboard', $workspace->slug) }}" class="mb-4 flex flex-wrap items-end gap-3">
-            <label class="grid gap-1 text-sm">Date ({{ $workspace->timezone }})
-                <input class="field-input" name="date" type="date" value="{{ $date }}">
-            </label>
-            <label class="grid gap-1 text-sm">Staff
-                <select class="field-input" name="staff">
-                    <option value="">All visible staff</option>
-                    @foreach ($staffList as $profile)
-                        <option value="{{ $profile->id }}" @selected($filterStaff === $profile->id)>{{ $profile->user->name }}</option>
-                    @endforeach
-                </select>
-            </label>
-            <button class="btn-secondary">Filter</button>
-        </form>
-        <ul class="divide-y divide-zinc-200 dark:divide-zinc-700">
-            @forelse ($appointments as $appointment)
-                <li class="grid gap-2 py-3 text-sm sm:grid-cols-[1fr_1fr_auto]">
-                    <div>
-                        <p class="font-medium">{{ $appointment->startsIn($workspace->timezone)->format('D, j M · g:i a T') }}</p>
-                        <p>{{ $appointment->serviceName() }} · {{ $appointment->staff->user->name }}</p>
-                    </div>
-                    <div class="min-w-0">
-                        <p class="break-words">{{ $appointment->guest_name }}</p>
-                        <p class="break-all text-zinc-600 dark:text-zinc-300">{{ $appointment->guest_email }}</p>
-                    </div>
-                    <span class="font-medium">{{ $appointment->cancelled_at ? 'Cancelled' : ($appointment->ends_at < now()->timestamp ? 'Past' : 'Confirmed') }}</span>
-                </li>
-            @empty
-                <li class="py-3 text-sm text-zinc-600 dark:text-zinc-300">No appointments for the selected filters.</li>
-            @endforelse
-        </ul>
-        {{ $appointments->links() }}
-    </section>
+    @include('booking.desk-calendar')
 
     @if ($pendingMail->isNotEmpty())
         <section class="card mb-5">
@@ -130,16 +96,22 @@
                     <form method="post" action="{{ route('bookslot.hours', [$workspace->slug, $profile->id]) }}">
                         @csrf @method('PUT')
                         <h3 class="mb-2 font-medium">Weekly hours</h3>
-                        <p class="mb-3 text-sm text-zinc-600 dark:text-zinc-300">Leave both times blank on days off.</p>
+                        <p class="mb-3 text-sm text-zinc-600 dark:text-zinc-300">Add up to three intervals per day in {{ $profile->timezone }}. Leave both times blank for unused intervals.</p>
                         @foreach (['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as $index => $weekday)
                             @php($dayNumber = $index + 1)
-                            <div class="grid grid-cols-[2.4rem_1fr_1fr] items-center gap-2 text-sm">
-                                <span>{{ $weekday }}</span>
-                                @foreach (['start' => 'opens', 'end' => 'closes'] as $key => $label)
-                                    <input class="field-input min-w-0" aria-label="{{ $weekday }} {{ $label }}" type="time"
-                                        name="hours[{{ $dayNumber }}][{{ $key }}]" value="{{ $profile->weekly_hours[$dayNumber][$key] ?? '' }}">
-                                @endforeach
-                            </div>
+                            <details class="border-b border-zinc-200 py-2 dark:border-zinc-700" @if ($profile->intervalsFor($dayNumber) || $errors->has('hours')) open @endif>
+                                <summary class="cursor-pointer text-sm font-medium">{{ $weekday }}</summary>
+                                <div class="mt-1 grid gap-2">
+                                    @for ($row = 0; $row < 3; $row++)
+                                        <div class="grid grid-cols-2 gap-2">
+                                            @foreach (['start' => 'opens', 'end' => 'closes'] as $key => $label)
+                                                <input class="field-input min-w-0" aria-label="{{ $weekday }} interval {{ $row + 1 }} {{ $label }}" type="time"
+                                                    name="hours[{{ $dayNumber }}][{{ $row }}][{{ $key }}]" value="{{ $profile->intervalsFor($dayNumber)[$row][$key] ?? '' }}">
+                                            @endforeach
+                                        </div>
+                                    @endfor
+                                </div>
+                            </details>
                         @endforeach
                         <button class="btn-secondary mt-3">Save weekly hours</button>
                     </form>

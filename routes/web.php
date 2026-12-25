@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\ActivityController;
+use App\Http\Controllers\AppointmentDeskController;
 use App\Http\Controllers\AttachmentController;
 use App\Http\Controllers\Auth\ConfirmPasswordController;
 use App\Http\Controllers\Auth\EmailVerificationController;
@@ -90,6 +91,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Workspace routes resolve {ws} through the user's active membership.
     Route::prefix('w/{ws}')->middleware('workspace')->group(function () {
         Route::get('/', [WorkspaceController::class, 'show'])->name('workspaces.show');
+        Route::prefix('bookings/appointments')->name('bookslot.appointments.')->controller(AppointmentDeskController::class)->group(function () {
+            Route::get('/new', 'create')->name('create');
+            Route::post('/', 'store')->middleware('throttle:30,1')->name('store');
+            Route::get('/{appointment}', 'show')->whereNumber('appointment')->name('show');
+            Route::patch('/{appointment}', 'update')->whereNumber('appointment')->middleware('throttle:30,1')->name('update');
+        });
         Route::prefix('bookings')->name('bookslot.')->controller(BookingSettingsController::class)->group(function () {
             Route::get('/', 'index')->name('dashboard');
             Route::post('/staff', 'createStaff')->name('staff.store');

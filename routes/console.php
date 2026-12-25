@@ -33,7 +33,7 @@ Schedule::command('deliveries:retry')->everyMinute()->withoutOverlapping(10);
 Schedule::command('invitations:purge')->daily();
 
 Artisan::command('bookslot:reminders', function () {
-    $appointments = Booking::query()->whereNull('cancelled_at')
+    $appointments = Booking::query()->whereNull('cancelled_at')->whereNull('outcome')
         ->whereBetween('starts_at', [now()->timestamp + 1, now()->addDay()->timestamp])
         ->whereColumn('reminder_revision', '<>', 'revision')
         ->orderBy('starts_at')->limit(50)->get();
@@ -42,7 +42,7 @@ Artisan::command('bookslot:reminders', function () {
         DB::transaction(function () use ($appointment) {
             BookingStaff::lockSchedule($appointment->workspace_id, $appointment->booking_staff_id);
             $current = $appointment->fresh();
-            if (! $current || $current->cancelled_at || $current->revision !== $appointment->revision
+            if (! $current || $current->cancelled_at || $current->outcome !== null || $current->revision !== $appointment->revision
                 || $current->reminder_revision === $current->revision || $current->starts_at <= now()->timestamp) {
                 return;
             }

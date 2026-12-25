@@ -33,6 +33,14 @@ class BookingStaff extends Model
         return $this->hasMany(BookingTimeBlock::class);
     }
 
+    /** v0.2 stored a single interval for each weekday. */
+    public function intervalsFor(int $weekday): array
+    {
+        $intervals = $this->weekly_hours[$weekday] ?? [];
+
+        return isset($intervals['start']) ? [$intervals] : $intervals;
+    }
+
     public function scopeActive(Builder $query): Builder
     {
         return $query->whereExists(

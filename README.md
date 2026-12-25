@@ -11,6 +11,8 @@ BookSlot is a self-hosted appointment scheduler for small studios, consultants a
 - Send confirmations and changes through the starter's email outbox. Optional cron processes queued mail and reminder events.
 - Use the inherited Laravel SaaS Starter for accounts, workspace roles, private uploads, the browser installer and backups. See [.starter-origin](.starter-origin) for the source revision.
 
+Workspace staff can book on a guest’s behalf, move or cancel appointments, and record outcomes after they end. The calendar shows a day or week in workspace time. Staff can divide a day into separate working intervals. See the [v0.3.0 guide](docs/V0.3.0.md).
+
 ## Screenshots
 
 | Workspace bookings | Guest booking |

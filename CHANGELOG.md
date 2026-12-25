@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- Book, reschedule and cancel appointments from the workspace calendar.
+- Record completed and no-show outcomes and audit staff actions.
+- Switch between day and week views with staff filtering and visible time off.
+- Set up to three working intervals per weekday while retaining existing single-interval schedules.
+
 ## 0.2.0
 
 - Edit service settings and staff assignments without changing the published URL.

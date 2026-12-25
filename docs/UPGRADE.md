@@ -6,9 +6,10 @@ Keep the current release available until the new one passes its checks. Never re
 
 | Upgrading to | From |
 | --- | --- |
+| 0.3.0 | 0.2.0 |
 | 0.2.0 | 0.1.0, including the security preview |
 
-The v0.2.0 migration copies the current service name and change cutoff onto existing appointments. It keeps their times and buffers and adds a table for partial-day time off.
+The v0.2.0 migration copies the current service name and change cutoff onto existing appointments. It keeps their times and buffers and adds a table for partial-day time off. The v0.3.0 migration adds appointment outcomes. It preserves booked terms, cancellation state and existing weekly hours. Earlier single-interval schedules remain readable until staff next save their hours.
 
 ## Steps
 

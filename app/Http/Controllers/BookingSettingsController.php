@@ -3,14 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Actions\Booking\StaffTimeOff;
-use App\Models\Booking;
 use App\Models\BookingService;
 use App\Models\BookingStaff;
 use App\Models\Delivery;
 use App\Models\Workspace;
 use App\Support\CurrentWorkspace;
+use App\Support\DeskCalendar;
 use App\Support\Scheduler;
-use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -39,26 +38,20 @@ class BookingSettingsController extends Controller
 
         $input = $request->validate([
             'date' => ['nullable', 'date_format:Y-m-d'],
+            'view' => ['nullable', 'in:day,week'],
             'staff' => ['nullable', 'integer', Rule::in($staffList->modelKeys())],
         ]);
-        $date = $input['date'] ?? null;
+        $date = $input['date'] ?? now($workspace->timezone)->toDateString();
+        $calendarView = $input['view'] ?? 'week';
         $filterStaff = isset($input['staff']) ? (int) $input['staff'] : null;
-        $appointments = Booking::query()->where('workspace_id', $workspace->id)->with(['service', 'staff.user'])
-            ->when(! $canManage, fn ($query) => $query->whereIn('booking_staff_id', $staffList->modelKeys()))
-            ->when($filterStaff, fn ($query) => $query->where('booking_staff_id', $filterStaff))
-            ->when($date, function ($query, $date) use ($workspace) {
-                $day = CarbonImmutable::parse($date, $workspace->timezone)->startOfDay();
-
-                return $query->where('starts_at', '>=', $day->timestamp)->where('starts_at', '<', $day->addDay()->startOfDay()->timestamp);
-            }, fn ($query) => $query->where('starts_at', '>=', now()->startOfDay()->timestamp))
-            ->orderBy('starts_at')->paginate(20)->withQueryString();
+        $calendar = DeskCalendar::build($workspace, $request->user(), $date, $calendarView, $filterStaff);
         $cron = Scheduler::isRunning();
         $pendingMail = Gate::allows('retryDelivery', $workspace)
             ? $workspace->deliveries()->where('kind', 'booking')->whereIn('state', [Delivery::PENDING, Delivery::FAILED])
                 ->latest('id')->limit(20)->get(['id', 'recipient', 'tries', 'last_error_code'])
             : collect();
 
-        return view('booking.dashboard', compact('workspace', 'staffList', 'services', 'availableMembers', 'canManage', 'appointments', 'cron', 'date', 'filterStaff', 'pendingMail'));
+        return view('booking.dashboard', compact('workspace', 'staffList', 'services', 'availableMembers', 'canManage', 'calendar', 'calendarView', 'cron', 'date', 'filterStaff', 'pendingMail'));
     }
 
     public function createStaff(Request $request)
@@ -166,24 +159,62 @@ class BookingSettingsController extends Controller
 
     public function availability(Request $request, int $staff)
     {
-        $data = $request->validate(['hours' => ['required', 'array:1,2,3,4,5,6,7'], 'hours.*' => ['array:start,end'],
-            'hours.*.start' => ['nullable', 'date_format:H:i'], 'hours.*.end' => ['nullable', 'date_format:H:i']]);
+        $raw = $request->input('hours');
+        if (is_array($raw)) {
+            foreach ($raw as $day => $windows) {
+                if (is_array($windows) && (array_key_exists('start', $windows) || array_key_exists('end', $windows))) {
+                    $raw[$day] = [$windows];
+                }
+            }
+            $request->merge(['hours' => $raw]);
+        }
+        $data = $request->validate([
+            'hours' => ['required', 'array:1,2,3,4,5,6,7'],
+            'hours.*' => ['array', 'list', 'max:3'],
+            'hours.*.*' => ['array:start,end'],
+            'hours.*.*.start' => ['nullable', 'date_format:H:i'],
+            'hours.*.*.end' => ['nullable', 'date_format:H:i'],
+        ]);
+
         $hours = [];
-        foreach ($data['hours'] as $day => $interval) {
-            $start = $interval['start'] ?? null;
-            $end = $interval['end'] ?? null;
-            if (! $start && ! $end) {
-                continue;
+        foreach ($data['hours'] as $day => $windows) {
+            $intervals = [];
+            foreach ($windows as $interval) {
+                $start = $interval['start'] ?? null;
+                $end = $interval['end'] ?? null;
+                if ($start === null && $end === null) {
+                    continue;
+                }
+                if ($start === null || $end === null || $start >= $end) {
+                    throw ValidationException::withMessages(['hours' => 'Enter an opening and a later closing time for each interval.']);
+                }
+                $intervals[] = compact('start', 'end');
             }
-            if (! $start || ! $end || $start >= $end) {
-                throw ValidationException::withMessages(['hours' => 'Enter an opening and a later closing time for each working day.']);
-            }
-            $hours[$day] = compact('start', 'end');
+            usort($intervals, fn (array $first, array $second) => $first['start'] <=> $second['start']);
+            $hours[$day] = $this->combineAdjacentHours($intervals);
         }
 
         DB::transaction(fn () => $this->lockedStaff($request, $staff)->update(['weekly_hours' => $hours]), 3);
 
         return $this->backToDashboard('Weekly hours saved. Confirmed appointments keep their times.');
+    }
+
+    private function combineAdjacentHours(array $intervals): array
+    {
+        $hours = [];
+        foreach ($intervals as $current) {
+            $previous = array_key_last($hours);
+            if ($previous !== null && $current['start'] < $hours[$previous]['end']) {
+                throw ValidationException::withMessages(['hours' => 'Working intervals on the same day must not overlap.']);
+            }
+            if ($previous !== null && $current['start'] === $hours[$previous]['end']) {
+                $hours[$previous]['end'] = $current['end'];
+            } else {
+                $hours[] = $current;
+            }
+        }
+
+        return $hours;
     }
 
     public function closeDate(Request $request, StaffTimeOff $timeOff, int $staff)

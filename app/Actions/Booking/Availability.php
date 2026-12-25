@@ -13,7 +13,7 @@ class Availability
     public const STEP = 900;
 
     /** Generate slots for a calendar date in the guest's timezone. */
-    public function slots(BookingService $service, BookingStaff $staff, string $date, string $timezone, ?Booking $rescheduling = null): array
+    public function slots(BookingService $service, BookingStaff $staff, string $date, string $timezone, ?Booking $rescheduling = null, bool $staffBooking = false): array
     {
         $day = CarbonImmutable::parse($date, $timezone)->startOfDay();
         if ($day->toDateString() !== $date) {
@@ -22,8 +22,10 @@ class Availability
 
         $startOfDay = $day->timestamp;
         $endOfDay = $day->addDay()->startOfDay()->timestamp;
-        $earliest = max(now()->timestamp + $service->notice_hours * 3600, now()->timestamp + 1);
-        $latest = now()->timestamp + $service->horizon_days * 86400;
+        $notice = $staffBooking ? 0 : $service->notice_hours * 3600;
+        $now = now()->timestamp;
+        $earliest = $now + max($notice, 1);
+        $latest = $now + $service->horizon_days * 86400;
         if ($endOfDay <= $earliest || $startOfDay > $latest) {
             return [];
         }
@@ -65,8 +67,10 @@ class Availability
                 continue;
             }
 
-            $window = $staff->weekly_hours[$first->dayOfWeekIso] ?? null;
-            if (! $window || $first->format('H:i') < $window['start'] || $last->format('H:i') >= $window['end']) {
+            $windows = $staff->intervalsFor($first->dayOfWeekIso);
+            $startClock = $first->format('H:i');
+            $endClock = $last->format('H:i');
+            if (! array_any($windows, fn (array $window) => $startClock >= $window['start'] && $endClock < $window['end'])) {
                 continue;
             }
 

@@ -147,7 +147,7 @@ class Outbox
             return $booking->cancelled_at ? new BookingMail($booking, $event) : null;
         }
 
-        return ! $booking->cancelled_at && $booking->starts_at > now()->timestamp
+        return ! $booking->cancelled_at && $booking->outcome === null && $booking->starts_at > now()->timestamp
             ? new BookingMail($booking, $event)
             : null;
     }
